@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">قارئ FreeData</string>
+    <string name="local">فصلي</string>
+    <string name="sources">المصادر</string>
+    <string name="choose_images">اختر صور الفصل</string>
+    <string name="empty">اختر صور الفصل الموجودة على هاتفك، ويمكنك تغيير ترتيبها أدناه.</string>
+    <string name="vertical">عمودي</string>
+    <string name="paged">صفحات</string>
+    <string name="move_up">للأعلى</string>
+    <string name="move_down">للأسفل</string>
+    <string name="remove">إزالة</string>
+    <string name="page">الصفحة %1$d من %2$d</string>
+    <string name="source_title">تجربة منشور عام</string>
+    <string name="source_info">الصق رابط منشور فيسبوك عام. هذه التجربة تفحص المعاينة فقط ولا تجمع فصلاً أو تقرأ المجموعات الخاصة.</string>
+    <string name="source_hint">رابط منشور فيسبوك</string>
+    <string name="check">فحص المنشور</string>
+    <string name="checking">جارٍ الفحص…</string>
+    <string name="incomplete">صورة المعاينة ليست فصلاً كاملاً. لا يزال التحقق من العدد والترتيب وإمكانية الوصول مطلوباً.</string>
+    <string name="cost_warning">الوصول إلى فيسبوك وتكاليف البيانات يعتمدان على باقتك. لم نتأكد بعد من مجانية الاتصال.</string>
+    <string name="failed">تعذر فحص المنشور. قد يتطلب تسجيل الدخول أو حظر فيسبوك الطلب.</string>
+    <string name="image_found">عُثر على رابط صورة معاينة</string>
+    <string name="no_image">لم يُعثر على صورة معاينة</string>
+    <string name="local_only">تبقى ملفات الصور المحفوظة على جهازك.</string>
+</resources>

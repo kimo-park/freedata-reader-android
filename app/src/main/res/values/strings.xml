@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">FreeData Reader</string>
+    <string name="local">My chapter</string>
+    <string name="sources">Sources</string>
+    <string name="choose_images">Choose chapter images</string>
+    <string name="empty">Choose chapter images already on your phone. Order can be changed below.</string>
+    <string name="vertical">Vertical</string>
+    <string name="paged">Paged</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="remove">Remove</string>
+    <string name="page">Page %1$d of %2$d</string>
+    <string name="source_title">Public post experiment</string>
+    <string name="source_info">Paste a public Facebook post link. This only checks its preview; it does not collect a chapter or access private groups.</string>
+    <string name="source_hint">Facebook post URL</string>
+    <string name="check">Check post</string>
+    <string name="checking">Checking…</string>
+    <string name="incomplete">A preview image is not a full chapter. Page count, order and access still need verification.</string>
+    <string name="cost_warning">Facebook/CDN access and carrier charges depend on your plan. This experiment has not verified zero-rated access.</string>
+    <string name="failed">Unable to inspect this post. It may require login or Facebook may have blocked the request.</string>
+    <string name="image_found">Preview image address found</string>
+    <string name="no_image">No preview image found</string>
+    <string name="local_only">Saved image files remain on your device.</string>
+</resources>
