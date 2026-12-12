@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">FreeData Reader</string>
+    <string name="app_name">The Drifters</string>
     <string name="local">My chapter</string>
     <string name="sources">Sources</string>
     <string name="choose_images">Choose chapter images</string>
@@ -66,4 +66,11 @@
     <string name="ok">OK</string>
     <string name="screen_on">Screen on: yes</string>
     <string name="screen_off">Screen on: no</string>
+    <string name="automatic_refresh">Refresh sources automatically</string>
+    <string name="auto_refresh_info">On app open, checks up to 3 saved sources and 5 posts per source, at most once every 6 hours. Your example Page is included and can be removed. Data charges may apply; private or blocked feeds may return no posts.</string>
+    <string name="refresh_catalog">Refresh catalog</string>
+    <string name="refreshing_catalog">Refreshing…</string>
+    <string name="refresh_summary">Sources checked: %1$d · Posts checked: %2$d · Added: %3$d · Unavailable or no links: %4$d</string>
+    <string name="show_manual">Add chapter manually (optional)</string>
+    <string name="hide_manual">Hide manual entry</string>
 </resources>

@@ -16,6 +16,8 @@ class CatalogKeysTest {
     @Test fun onlyClearCaptionShapesAreGuessed() {
         assertEquals("Divine Card Creator" to "2", CatalogKeys.guess("Divine Card Creator : 2"))
         assertEquals("عمل" to "12.5", CatalogKeys.guess("عمل：١٢٫٥"))
+        assertEquals("Solo Leveling" to "60", CatalogKeys.guess("Solo Leveling - Chapter 60"))
+        assertEquals("عمل عربي" to "12.5", CatalogKeys.guess("عمل عربي الفصل ١٢٫٥"))
         assertNull(CatalogKeys.guess("Series chapter 2 is here")); assertNull(CatalogKeys.guess(null))
     }
 }

@@ -48,9 +48,20 @@ class MainActivity : ComponentActivity() {
 
     @OptIn(ExperimentalFoundationApi::class)
     @Composable private fun ReaderApp(store: ChapterStore) {
-        var selectedTab by remember { mutableIntStateOf(0) }
+        var selectedTab by remember { mutableIntStateOf(1) }
+        val syncPrefs = remember { getSharedPreferences("source_sync", MODE_PRIVATE) }
         var pages by remember { mutableStateOf(store.load()) }
-        var sources by remember { mutableStateOf(store.loadSources()) }
+        var sources by remember {
+            if (!syncPrefs.getBoolean("seeded", false)) {
+                // The owner's example Page is a removable starting source, not a fixed catalog.
+                if (store.loadSources().isEmpty()) store.addSource("https://www.facebook.com/share/1K9zmxFsNg/")
+                syncPrefs.edit().putBoolean("seeded", true).apply()
+            }
+            mutableStateOf(store.loadSources())
+        }
+        var autoSync by remember { mutableStateOf(syncPrefs.getBoolean("enabled", true)) }
+        var syncing by remember { mutableStateOf(false) }
+        var syncReport by remember { mutableStateOf<SyncReport?>(null) }
         var versions by remember { mutableStateOf(store.versions()) }
         var currentVersion by remember { mutableStateOf<CatalogVersion?>(null) }
         var importMessage by remember { mutableStateOf<Boolean?>(null) }
@@ -66,6 +77,24 @@ class MainActivity : ComponentActivity() {
         var busy by remember { mutableStateOf(false) }
         var failed by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
+        fun runSync() {
+            if (syncing || sources.isEmpty()) return
+            val current = sources.toList()
+            val offset = syncPrefs.getInt("offset", 0).coerceAtLeast(0) % current.size
+            val ordered = current.drop(offset) + current.take(offset)
+            syncing = true; syncReport = null
+            syncPrefs.edit().putLong("last_attempt", System.currentTimeMillis()).apply()
+            scope.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { SourceSync.run(store, ordered) } }
+                syncReport = result.getOrNull() ?: SyncReport(0, 0, 0, 1)
+                versions = store.versions()
+                syncPrefs.edit().putInt("offset", (offset + minOf(3, current.size)) % current.size).apply()
+                syncing = false
+            }
+        }
+        LaunchedEffect(Unit) {
+            if (autoSync && System.currentTimeMillis() - syncPrefs.getLong("last_attempt", 0) >= 6L * 60 * 60 * 1000) runSync()
+        }
         LaunchedEffect(sharedLink.value) {
             sharedLink.value?.let { address = it; preview = null; failed = false; selectedTab = 2; sharedLink.value = null }
         }
@@ -163,11 +192,22 @@ class MainActivity : ComponentActivity() {
                         }
                     }, onOpen = { item ->
                         currentVersion = item; pages = store.loadPages(item.id); selectedTab = 0
-                    }, onDownload = { if (!downloading) downloadTarget = it })
+                    }, onDownload = { if (!downloading) downloadTarget = it }, onRefresh = { runSync() }, syncing = syncing, report = syncReport)
                 }
             } else {
                 Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(R.string.source_title), style = MaterialTheme.typography.titleLarge)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(stringResource(R.string.automatic_refresh), modifier = Modifier.weight(1f).padding(top = 12.dp))
+                        Switch(checked = autoSync, onCheckedChange = { enabled ->
+                            autoSync = enabled; syncPrefs.edit().putBoolean("enabled", enabled).apply()
+                        })
+                    }
+                    Text(stringResource(R.string.auto_refresh_info), style = MaterialTheme.typography.bodySmall)
+                    Button(enabled = !syncing && sources.isNotEmpty(), onClick = { runSync() }) {
+                        Text(stringResource(if (syncing) R.string.refreshing_catalog else R.string.refresh_catalog))
+                    }
+                    syncReport?.let { result -> Text(stringResource(R.string.refresh_summary, result.sources, result.links, result.added, result.unavailable)) }
                     Text(stringResource(R.string.source_info))
                     OutlinedTextField(value = address, onValueChange = { address = it.take(2048); preview = null; failed = false; importMessage = null }, label = { Text(stringResource(R.string.source_hint)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

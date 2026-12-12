@@ -12,7 +12,8 @@ import androidx.compose.ui.unit.dp
 /** Local catalog; post entries are references, not proof of readable chapter images. */
 @Composable
 fun CatalogScreen(store: ChapterStore, versions: List<CatalogVersion>, onChange: () -> Unit,
-                  onOpen: (CatalogVersion) -> Unit, onDownload: (CatalogVersion) -> Unit) {
+                  onOpen: (CatalogVersion) -> Unit, onDownload: (CatalogVersion) -> Unit, onRefresh: () -> Unit, syncing: Boolean, report: SyncReport?) {
+    var manualEntry by remember { mutableStateOf(false) }
     var series by remember { mutableStateOf("") }
     var number by remember { mutableStateOf("") }
     var source by remember { mutableStateOf("") }
@@ -27,6 +28,10 @@ fun CatalogScreen(store: ChapterStore, versions: List<CatalogVersion>, onChange:
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.catalog), style = MaterialTheme.typography.titleLarge)
         Text(stringResource(R.string.catalog_note), style = MaterialTheme.typography.bodySmall)
+        Button(enabled = !syncing, onClick = onRefresh) { Text(stringResource(if (syncing) R.string.refreshing_catalog else R.string.refresh_catalog)) }
+        report?.let { Text(stringResource(R.string.refresh_summary, it.sources, it.links, it.added, it.unavailable), style = MaterialTheme.typography.bodySmall) }
+        TextButton(onClick = { manualEntry = !manualEntry }) { Text(stringResource(if (manualEntry) R.string.hide_manual else R.string.show_manual)) }
+        if (manualEntry) {
         OutlinedTextField(series, { series = it.take(120); error = false }, label = { Text(stringResource(R.string.series_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(number, { number = it.take(12); error = false }, label = { Text(stringResource(R.string.chapter_number)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         OutlinedTextField(source, { source = it.take(2048); error = false }, label = { Text(stringResource(R.string.source_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
@@ -35,6 +40,7 @@ fun CatalogScreen(store: ChapterStore, versions: List<CatalogVersion>, onChange:
             if (store.addVersion(series, number, source.trim(), post.trim())) { number = ""; post = ""; onChange() } else error = true
         }) { Text(stringResource(R.string.add_version)) }
         if (error) Text(stringResource(R.string.invalid_entry), color = MaterialTheme.colorScheme.error)
+        }
         HorizontalDivider()
         OutlinedTextField(search, { search = it.take(120) }, label = { Text(stringResource(R.string.search_series)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
         val shown = versions.filter { CatalogKeys.title(it.series).contains(CatalogKeys.title(search)) }

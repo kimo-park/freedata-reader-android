@@ -10,5 +10,9 @@ class DiscoveryTest {
         assertEquals(listOf("https://www.facebook.com/reader/posts/123", "https://www.facebook.com/groups/g/posts/99"),
             PostInspector.postLinks(html, "https://www.facebook.com/reader"))
     }
+    @Test fun extractsPublicPostLinksFromStructuredData() {
+        val html = """<script type="application/json">{"payload":{"stories":[{"url":"https://www.facebook.com/good/posts/pfbidABC123?tracking=1"},{"permalink":"https://www.facebook.com/groups/g/posts/77"},{"url":"https://evil.example/good/posts/99"}]}}</script>"""
+        assertEquals(listOf("https://www.facebook.com/good/posts/pfbidABC123", "https://www.facebook.com/groups/g/posts/77"), PostInspector.postLinks(html, "https://www.facebook.com/good"))
+    }
     @Test fun rejectsOtherBaseDomains() { assertTrue(PostInspector.postLinks("<a href='/a/posts/1'>", "https://evil.test").isEmpty()) }
 }

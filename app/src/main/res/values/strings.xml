@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">قارئ FreeData</string>
+    <string name="app_name">The Drifters</string>
     <string name="local">فصلي</string>
     <string name="sources">المصادر</string>
     <string name="choose_images">اختر صور الفصل</string>
@@ -66,4 +66,11 @@
     <string name="ok">حسناً</string>
     <string name="screen_on">الشاشة مضاءة: نعم</string>
     <string name="screen_off">الشاشة مضاءة: لا</string>
+    <string name="automatic_refresh">تحديث المصادر تلقائياً</string>
+    <string name="auto_refresh_info">عند فتح التطبيق يفحص حتى 3 مصادر محفوظة و5 منشورات لكل مصدر، مرة كل 6 ساعات كحد أقصى. أُضيفت صفحتك التجريبية ويمكن إزالتها. قد تُحتسب رسوم؛ قد لا تظهر منشورات المصادر الخاصة أو المحجوبة.</string>
+    <string name="refresh_catalog">تحديث المكتبة</string>
+    <string name="refreshing_catalog">جارٍ التحديث…</string>
+    <string name="refresh_summary">المصادر المفحوصة: %1$d · المنشورات: %2$d · أُضيف: %3$d · غير متاح أو بلا روابط: %4$d</string>
+    <string name="show_manual">إضافة فصل يدوياً (اختياري)</string>
+    <string name="hide_manual">إخفاء الإضافة اليدوية</string>
 </resources>

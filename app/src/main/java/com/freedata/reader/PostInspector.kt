@@ -1,6 +1,8 @@
 package com.freedata.reader
 
 import org.jsoup.Jsoup
+import com.google.gson.JsonElement
+import com.google.gson.JsonParser
 import java.net.HttpURLConnection
 import java.net.URI
 
@@ -31,21 +33,45 @@ object PostInspector {
         return PostPreview(meta("og:title"), meta("og:description"), img != null && allowedUrl(img, image = true))
     }
 
-    /** Returns only post links present in the public HTML; never uses a login session. */
+    /** Find public permalinks exposed directly by Facebook, including SSR JSON. */
     fun postLinks(html: String, base: String): List<String> {
         if (!allowedUrl(base)) return emptyList()
-        return Jsoup.parse(html, base).select("a[href]").asSequence().mapNotNull { a ->
+        val doc = Jsoup.parse(html, base)
+        val links = linkedSetOf<String>()
+        fun add(raw: String) {
+            if (links.size >= 500 || raw.length > 8192) return
             try {
-                val u = URI(a.absUrl("href"))
-                val path = u.path ?: ""
-                val postPath = Regex("^/[^/]+/posts/(?:[^/]+/)?[0-9]+/?$").matches(path) ||
-                    Regex("^/[0-9]+/posts/[0-9]+/?$").matches(path) ||
-                    Regex("^/groups/[^/]+/posts/[0-9]+/?$").matches(path)
-                if (!postPath) null else URI("https", null, u.host?.lowercase(java.util.Locale.ROOT), -1, path.trimEnd('/'), null, null).toString().takeIf { allowedUrl(it) }
-            } catch (_: Exception) { null }
-        }.distinct().take(500).toList()
+                val u = URI(base).resolve(raw)
+                if (!allowedUrl(URI(u.scheme, u.rawAuthority, u.rawPath, u.rawQuery, null).toString())) return
+                val path = u.path ?: return
+                val story = "(?:[0-9]+|pfbid[A-Za-z0-9]+)"
+                val postPath = Regex("^/[^/]+/posts/(?:[^/]+/)?$story/?$").matches(path) ||
+                    Regex("^/groups/[^/]+/posts/$story/?$").matches(path)
+                if (postPath) {
+                    links.add(URI("https", null, u.host.lowercase(java.util.Locale.ROOT), -1, path.trimEnd('/'), null, null).toString())
+                }
+            } catch (_: Exception) { /* invalid URL */ }
+        }
+        doc.select("a[href]").forEach { add(it.absUrl("href")) }
+        var nodes = 0
+        fun visit(element: JsonElement, depth: Int) {
+            if (++nodes > 50000 || depth > 35 || links.size >= 500) return
+            if (element.isJsonObject) {
+                element.asJsonObject.entrySet().forEach { (key, value) ->
+                    if ((key == "url" || key == "permalink" || key == "permalink_url") && value.isJsonPrimitive && value.asJsonPrimitive.isString) add(value.asString)
+                    if (value.isJsonObject || value.isJsonArray) visit(value, depth + 1)
+                }
+            } else if (element.isJsonArray) element.asJsonArray.forEach { visit(it, depth + 1) }
+        }
+        doc.select("script[type=application/json]").forEach { script ->
+            if (nodes < 50000) try { visit(JsonParser.parseString(script.data()), 0) } catch (_: Exception) { /* non-JSON script */ }
+        }
+        return links.toList()
     }
-    fun discover(source: String): List<String> = postLinks(fetchPage(source).html, source)
+    fun discover(source: String): List<String> {
+        val page = fetchPage(source)
+        return postLinks(page.html, page.finalUrl)
+    }
     fun inspect(raw: String): PostPreview = parse(fetchPage(raw).html)
     data class HtmlPage(val html: String, val finalUrl: String)
     fun resolvePost(raw: String): String {

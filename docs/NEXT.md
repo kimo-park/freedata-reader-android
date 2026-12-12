@@ -1,8 +1,7 @@
 # Next steps
 
-1. Investigate authorized public multi-photo traversal and determine image count, order, quality and stable identifiers for expiring-link refresh. The embed preview is not a full chapter.
-2. Improve authorized source discovery. The current scan sees only links in logged-out HTML, checks 10 per run and considers at most 500 links from one response. It cannot paginate a source or access private groups.
-3. Support user-controlled series aliases, stronger metadata correction and efficient catalog pagination while preserving alternate versions and provenance.
-4. Improve the offline reader with bounded cache management, image integrity/error reporting, background downloads and user-controlled clearing. Keep local import and RTL reading.
-5. Test on a real device and carrier offer, including metadata, CDN access and actual carrier charges. Host access or an allowed domain does not prove zero-rating.
-6. Review platform terms, content rights, dependencies, accessibility and Android migration behavior before wider distribution.
+1. Develop a reliable, authorized way to discover public Page and group posts, including paging and source health. The current foreground scan only checks limited logged-out HTML and can legitimately return no links.
+2. Establish multi-photo count, order and quality; implement safe refresh of expiring links and bounded offline downloads. Current embed images remain explicitly unverified previews.
+3. Improve series aliases, metadata correction and catalog pagination while retaining source alternatives. Add user-controlled cache management.
+4. Test startup, source reachability, CDN access and actual carrier charges on the intended device and plan. Host access does not prove zero-rating.
+5. Review platform terms, content rights, dependency licenses, accessibility and Android device behavior before broader distribution.
