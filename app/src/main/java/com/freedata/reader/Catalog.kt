@@ -26,4 +26,4 @@ object CatalogKeys {
 }
 
 data class CatalogVersion(val id: Long, val series: String, val seriesKey: String, val chapter: String,
-                          val source: String, val post: String, val pageCount: Int, val guessed: Boolean)
+                          val source: String, val post: String, val pageCount: Int, val guessed: Boolean, val partial: Boolean)

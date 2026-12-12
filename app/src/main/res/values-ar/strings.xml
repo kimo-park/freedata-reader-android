@@ -55,4 +55,15 @@
     <string name="suggested">الاقتراح: %1$s — الفصل %2$s</string>
     <string name="add_suggestion">إضافة الاقتراح إلى المكتبة</string>
     <string name="suggestion_added">أُضيف كمرجع فصل غير مؤكّد.</string>
+    <string name="partial_warning">معاينة عامة فقط: اكتمال الفصل وترتيبه غير مؤكّدين.</string>
+    <string name="download_public">جلب الصور</string>
+    <string name="download_title">جلب الصور العامة؟</string>
+    <string name="download_confirm">جلب الصور العامة المتاحة وحفظها داخل التطبيق للقراءة دون اتصال؟ قد تكون منخفضة الدقة أو ناقصة أو غير مرتبة. ستُستبدل الصور المرفقة بهذا البديل. قد تُحتسب رسوم للبيانات. حمّل المحتوى المسموح لك باستخدامه فقط.</string>
+    <string name="downloading">جارٍ جلب الصور…</string>
+    <string name="please_wait">يُرجى إبقاء التطبيق مفتوحاً.</string>
+    <string name="download_success">حُفظت الصور المتاحة. هذه معاينة جزئية وليست فصلاً مؤكّد الاكتمال.</string>
+    <string name="download_failed">تعذّر جلب الصور العامة. ربما لا يعرضها المنشور أو يتطلب صلاحية. احتُفظ بالصور السابقة.</string>
+    <string name="ok">حسناً</string>
+    <string name="screen_on">الشاشة مضاءة: نعم</string>
+    <string name="screen_off">الشاشة مضاءة: لا</string>
 </resources>

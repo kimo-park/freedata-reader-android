@@ -55,4 +55,15 @@
     <string name="suggested">Suggested: %1$s — chapter %2$s</string>
     <string name="add_suggestion">Add suggestion to catalog</string>
     <string name="suggestion_added">Added as an unverified chapter reference.</string>
+    <string name="partial_warning">Public preview only: chapter completeness and order are not verified.</string>
+    <string name="download_public">Fetch images</string>
+    <string name="download_title">Fetch public images?</string>
+    <string name="download_confirm">Fetch available public post images to this app for offline viewing? These may be low resolution, missing pages or out of order. Existing attached images for this alternative will be replaced. Network charges may apply. Only download content you have permission to use.</string>
+    <string name="downloading">Fetching images…</string>
+    <string name="please_wait">Please keep the app open.</string>
+    <string name="download_success">Available images saved. This is a partial preview, not a verified complete chapter.</string>
+    <string name="download_failed">Could not fetch public images. The post may not expose them or may require access. Your previous images were kept.</string>
+    <string name="ok">OK</string>
+    <string name="screen_on">Screen on: yes</string>
+    <string name="screen_off">Screen on: no</string>
 </resources>

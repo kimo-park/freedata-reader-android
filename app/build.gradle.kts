@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "com.freedata.reader"
     compileSdk = 35
-    defaultConfig { applicationId = "com.freedata.reader"; minSdk = 26; targetSdk = 35; versionCode = 1; versionName = "0.1.0-dev" }
+    defaultConfig { applicationId = "com.freedata.reader"; minSdk = 26; targetSdk = 35; versionCode = 1; versionName = "0.1.0-alpha1" }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
     kotlinOptions { jvmTarget = "17" }
@@ -21,6 +21,7 @@ dependencies {
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.jsoup:jsoup:1.18.1")
+    implementation("com.google.code.gson:gson:2.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
 }

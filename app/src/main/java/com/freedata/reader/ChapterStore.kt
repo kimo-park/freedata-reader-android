@@ -6,19 +6,31 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Stores URI references only. Original selected files are never deleted or modified. */
-class ChapterStore(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 5) {
+class ChapterStore(private val context: Context) : SQLiteOpenHelper(context, "reader.db", null, 6) {
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE pages (position INTEGER PRIMARY KEY, uri TEXT NOT NULL)")
         db.execSQL("CREATE TABLE sources (url TEXT PRIMARY KEY NOT NULL)")
         createCatalog(db)
         createScanState(db)
         db.execSQL("ALTER TABLE catalog_versions ADD COLUMN guessed INTEGER NOT NULL DEFAULT 0")
+        addReadingState(db)
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("CREATE TABLE sources (url TEXT PRIMARY KEY NOT NULL)")
         if (oldVersion < 3) createCatalog(db)
         if (oldVersion < 4) createScanState(db)
         if (oldVersion < 5) db.execSQL("ALTER TABLE catalog_versions ADD COLUMN guessed INTEGER NOT NULL DEFAULT 0")
+        if (oldVersion < 6) addReadingState(db)
+    }
+    private fun addReadingState(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE catalog_versions ADD COLUMN partial INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("ALTER TABLE catalog_versions ADD COLUMN last_page INTEGER NOT NULL DEFAULT 0")
+    }
+    fun lastPage(id: Long): Int = readableDatabase.rawQuery("SELECT last_page FROM catalog_versions WHERE id=?", arrayOf(id.toString())).use { c ->
+        if (c.moveToFirst()) c.getInt(0).coerceAtLeast(0) else 0
+    }
+    fun setLastPage(id: Long, page: Int) {
+        writableDatabase.update("catalog_versions", ContentValues().apply { put("last_page", page.coerceAtLeast(0)) }, "id=?", arrayOf(id.toString()))
     }
     private fun createCatalog(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE catalog_versions (id INTEGER PRIMARY KEY AUTOINCREMENT, series TEXT NOT NULL, series_key TEXT NOT NULL, chapter TEXT NOT NULL, source TEXT NOT NULL, post TEXT NOT NULL, UNIQUE(source, post))")
@@ -48,11 +60,11 @@ class ChapterStore(context: Context) : SQLiteOpenHelper(context, "reader.db", nu
         return writableDatabase.insertWithOnConflict("catalog_versions", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
     }
     fun versions(): List<CatalogVersion> = readableDatabase.rawQuery("""
-        SELECT v.id, v.series, v.series_key, v.chapter, v.source, v.post, COUNT(p.position), v.guessed
+        SELECT v.id, v.series, v.series_key, v.chapter, v.source, v.post, COUNT(p.position), v.guessed, v.partial
         FROM catalog_versions v LEFT JOIN catalog_pages p ON p.version_id=v.id GROUP BY v.id
         ORDER BY v.series_key COLLATE NOCASE, CAST(v.chapter AS REAL), v.id
     """.trimIndent(), null).use { c -> buildList {
-        while (c.moveToNext()) add(CatalogVersion(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5),c.getInt(6),c.getInt(7) != 0))
+        while (c.moveToNext()) add(CatalogVersion(c.getLong(0),c.getString(1),c.getString(2),c.getString(3),c.getString(4),c.getString(5),c.getInt(6),c.getInt(7) != 0,c.getInt(8) != 0))
     } }
     fun correctVersion(id: Long, series: String, chapter: String): Boolean {
         val display = series.trim().replace(Regex("\\s+"), " ")
@@ -62,16 +74,21 @@ class ChapterStore(context: Context) : SQLiteOpenHelper(context, "reader.db", nu
             put("series", display); put("series_key", CatalogKeys.title(display)); put("chapter", number); put("guessed", 0)
         }, "id=?", arrayOf(id.toString())) == 1
     }
-    fun removeVersion(id: Long) { writableDatabase.delete("catalog_versions", "id=?", arrayOf(id.toString())) }
+    fun removeVersion(id: Long) {
+        writableDatabase.delete("catalog_versions", "id=?", arrayOf(id.toString()))
+        java.io.File(context.filesDir, "chapters/$id").deleteRecursively()
+    }
     fun loadPages(id: Long): List<String> = readableDatabase.rawQuery("SELECT uri FROM catalog_pages WHERE version_id=? ORDER BY position", arrayOf(id.toString())).use { c ->
         buildList { while (c.moveToNext()) add(c.getString(0)) }
     }
-    fun savePages(id: Long, uris: List<String>) {
+    fun savePages(id: Long, uris: List<String>, partial: Boolean = false) {
         require(uris.size <= 200 && uris.all { it.startsWith("content://") })
         val db = writableDatabase; db.beginTransaction()
         try {
             db.delete("catalog_pages", "version_id=?", arrayOf(id.toString()))
             uris.forEachIndexed { i, uri -> db.insertOrThrow("catalog_pages", null, ContentValues().apply { put("version_id", id); put("position", i); put("uri", uri) }) }
+            val changed = db.update("catalog_versions", ContentValues().apply { put("partial", if (partial) 1 else 0); put("last_page", 0) }, "id=?", arrayOf(id.toString()))
+            check(changed == 1) { "Chapter no longer exists" }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
     }

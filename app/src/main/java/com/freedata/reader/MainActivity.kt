@@ -3,6 +3,9 @@ package com.freedata.reader
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.view.WindowManager
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.horizontalScroll
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -13,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
@@ -27,10 +31,19 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    private val sharedLink = mutableStateOf<String?>(null)
+    private fun acceptShared(intent: Intent?) {
+        val text = if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") intent.getStringExtra(Intent.EXTRA_TEXT) else null
+        val url = text?.take(8192)?.let { Regex("https://[^\\s<>]+", RegexOption.IGNORE_CASE).find(it)?.value }
+            ?.trimEnd('.', ',', ')', ']', '}', '!', '?')
+        sharedLink.value = url?.takeIf { it.length <= 2048 && PostInspector.allowedUrl(it) }
+    }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); acceptShared(intent) }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        acceptShared(intent)
         val store = ChapterStore(applicationContext)
-        setContent { MaterialTheme { ReaderApp(store) } }
+        setContent { MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) { ReaderApp(store) } }
     }
 
     @OptIn(ExperimentalFoundationApi::class)
@@ -43,16 +56,28 @@ class MainActivity : ComponentActivity() {
         var importMessage by remember { mutableStateOf<Boolean?>(null) }
         var scanResult by remember { mutableStateOf<Pair<Int, Int>?>(null) }
         var scanning by remember { mutableStateOf(false) }
+        var downloadTarget by remember { mutableStateOf<CatalogVersion?>(null) }
+        var downloading by remember { mutableStateOf(false) }
+        var downloadNotice by remember { mutableStateOf<Int?>(null) }
         var paged by remember { mutableStateOf(false) }
+        var keepAwake by remember { mutableStateOf(getSharedPreferences("reader_settings", MODE_PRIVATE).getBoolean("keep_awake", false)) }
         var address by remember { mutableStateOf("") }
         var preview by remember { mutableStateOf<PostPreview?>(null) }
         var busy by remember { mutableStateOf(false) }
         var failed by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
-        fun persist(next: List<String>) {
+        LaunchedEffect(sharedLink.value) {
+            sharedLink.value?.let { address = it; preview = null; failed = false; selectedTab = 2; sharedLink.value = null }
+        }
+        SideEffect {
+            if (keepAwake && selectedTab == 0) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        fun persist(next: List<String>, partial: Boolean = currentVersion?.partial ?: false) {
             val version = currentVersion
-            if (version == null) store.save(next) else store.savePages(version.id, next)
+            if (version == null) store.save(next) else store.savePages(version.id, next, partial)
             pages = next; versions = store.versions()
+            if (version != null) currentVersion = versions.firstOrNull { it.id == version.id }
         }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             if (uris.isNotEmpty()) {
@@ -62,7 +87,7 @@ class MainActivity : ComponentActivity() {
                         uri.toString().takeIf { it.startsWith("content://") }
                     } catch (_: SecurityException) { null }
                 }
-                if (allowed.isNotEmpty()) persist(allowed.distinct())
+                if (allowed.isNotEmpty()) persist(allowed.distinct(), partial = false)
             }
         }
         Scaffold(topBar = {
@@ -83,13 +108,21 @@ class MainActivity : ComponentActivity() {
                             TextButton(onClick = { currentVersion = null; pages = store.load() }) { Text(stringResource(R.string.scratch_chapter)) }
                         }
                     }
-                    Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (currentVersion?.partial == true) Text(stringResource(R.string.partial_warning), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 12.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { picker.launch(arrayOf("image/*")) }) { Text(stringResource(R.string.choose_images)) }
                         TextButton(onClick = { paged = !paged }) { Text(stringResource(if (paged) R.string.vertical else R.string.paged)) }
+                        TextButton(onClick = {
+                            keepAwake = !keepAwake
+                            getSharedPreferences("reader_settings", MODE_PRIVATE).edit().putBoolean("keep_awake", keepAwake).apply()
+                        }) { Text(stringResource(if (keepAwake) R.string.screen_on else R.string.screen_off)) }
                     }
                     if (pages.isEmpty()) Text(stringResource(R.string.empty), modifier = Modifier.padding(16.dp))
                     else if (paged) {
-                        val pager = rememberPagerState(pageCount = { pages.size })
+                        val versionId = currentVersion?.id
+                        val initial = remember(versionId, pages.size) { versionId?.let { store.lastPage(it).coerceIn(0, pages.lastIndex) } ?: 0 }
+                        val pager = key(versionId, pages.size) { rememberPagerState(initialPage = initial, pageCount = { pages.size }) }
+                        LaunchedEffect(versionId, pager) { if (versionId != null) snapshotFlow { pager.currentPage }.collect { store.setLastPage(versionId, it) } }
                         HorizontalPager(state = pager, modifier = Modifier.weight(1f).fillMaxWidth()) { page ->
                             Column(Modifier.fillMaxSize()) {
                                 Text(stringResource(R.string.page, page + 1, pages.size), modifier = Modifier.padding(8.dp))
@@ -97,7 +130,11 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     } else {
-                        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 24.dp)) {
+                        val versionId = currentVersion?.id
+                        val initial = remember(versionId, pages.size) { versionId?.let { store.lastPage(it).coerceIn(0, pages.lastIndex) } ?: 0 }
+                        val listState = key(versionId, pages.size) { rememberLazyListState(initialFirstVisibleItemIndex = initial) }
+                        LaunchedEffect(versionId, listState) { if (versionId != null) snapshotFlow { listState.firstVisibleItemIndex }.collect { store.setLastPage(versionId, it) } }
+                        LazyColumn(Modifier.weight(1f), state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
                             itemsIndexed(pages, key = { index, value -> "$index:$value" }) { index, uri ->
                                 Column {
                                     Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -126,7 +163,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }, onOpen = { item ->
                         currentVersion = item; pages = store.loadPages(item.id); selectedTab = 0
-                    })
+                    }, onDownload = { if (!downloading) downloadTarget = it })
                 }
             } else {
                 Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -209,5 +246,32 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        downloadTarget?.let { item ->
+            AlertDialog(onDismissRequest = { downloadTarget = null }, title = { Text(stringResource(R.string.download_title)) },
+                text = { Text(stringResource(R.string.download_confirm)) },
+                confirmButton = { TextButton(onClick = {
+                    downloadTarget = null; downloading = true; downloadNotice = null
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) { runCatching { PublicPostMedia.download(applicationContext, item.id, item.post) } }
+                        val data = result.getOrNull()
+                        if (data != null) {
+                            val saved = runCatching { store.savePages(item.id, data.uris, partial = true) }.isSuccess
+                            if (saved) {
+                                versions = store.versions()
+                                currentVersion = versions.firstOrNull { it.id == item.id }
+                                pages = store.loadPages(item.id); selectedTab = 0
+                                withContext(Dispatchers.IO) {
+                                    data.generation.parentFile?.listFiles()?.filter { it != data.generation }?.forEach { it.deleteRecursively() }
+                                }
+                                downloadNotice = R.string.download_success
+                            } else { data.generation.deleteRecursively(); downloadNotice = R.string.download_failed }
+                        } else downloadNotice = R.string.download_failed
+                        downloading = false
+                    }
+                }) { Text(stringResource(R.string.download_public)) } },
+                dismissButton = { TextButton(onClick = { downloadTarget = null }) { Text(stringResource(R.string.cancel)) } })
+        }
+        if (downloading) AlertDialog(onDismissRequest = {}, title = { Text(stringResource(R.string.downloading)) }, text = { Text(stringResource(R.string.please_wait)) }, confirmButton = {})
+        downloadNotice?.let { notice -> AlertDialog(onDismissRequest = { downloadNotice = null }, text = { Text(stringResource(notice)) }, confirmButton = { TextButton(onClick = { downloadNotice = null }) { Text(stringResource(R.string.ok)) } }) }
     }
 }

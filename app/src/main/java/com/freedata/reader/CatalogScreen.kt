@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.dp
 /** Local catalog; post entries are references, not proof of readable chapter images. */
 @Composable
 fun CatalogScreen(store: ChapterStore, versions: List<CatalogVersion>, onChange: () -> Unit,
-                  onOpen: (CatalogVersion) -> Unit) {
+                  onOpen: (CatalogVersion) -> Unit, onDownload: (CatalogVersion) -> Unit) {
     var series by remember { mutableStateOf("") }
     var number by remember { mutableStateOf("") }
     var source by remember { mutableStateOf("") }
@@ -51,8 +51,12 @@ fun CatalogScreen(store: ChapterStore, versions: List<CatalogVersion>, onChange:
                             Text(item.source, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                             Text(item.post, style = MaterialTheme.typography.bodySmall, maxLines = 2)
                             Text(stringResource(R.string.local_page_count, item.pageCount), style = MaterialTheme.typography.bodySmall)
+                            if (item.partial) Text(stringResource(R.string.partial_warning), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                             Row {
                                 TextButton(onClick = { onOpen(item) }) { Text(stringResource(R.string.open_local)) }
+                                TextButton(onClick = { onDownload(item) }) { Text(stringResource(R.string.download_public)) }
+                            }
+                            Row {
                                 TextButton(onClick = { editSeries = item.series; editChapter = item.chapter; editError = false; editing = item }) { Text(stringResource(R.string.edit)) }
                                 TextButton(onClick = { deleting = item }) { Text(stringResource(R.string.remove)) }
                             }

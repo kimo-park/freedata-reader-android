@@ -1,5 +1,5 @@
 # FreeData Reader
 
-An Arabic-first Android reader experiment for combining chapter references from multiple Facebook Pages and groups. The local catalog groups matching series and chapter numbers and preserves source alternatives. Users can correct guessed titles, search the catalog and attach locally selected images for vertical or paged reading.
+An Arabic-first Android reader experiment for combining chapter references from multiple Facebook Pages and groups. The local catalog groups matching series and chapter numbers while preserving source alternatives. Users can correct guessed titles, search, share post links into the app and read in vertical or paged mode.
 
-Public-source scanning is experimental, limited to links exposed in logged-out HTML, and may find nothing; private content is not supported. A post preview or catalog reference is not a downloaded chapter. Full image extraction, reliable source discovery, offline downloads and carrier-plan access remain unfinished.
+Public post embeds can expose a limited set of images for offline preview; these are explicitly marked incomplete and may be low resolution or out of order. Source scanning is experimental and can return no results. Full chapter extraction, comprehensive Page/group discovery, private content and carrier-plan eligibility remain unverified.

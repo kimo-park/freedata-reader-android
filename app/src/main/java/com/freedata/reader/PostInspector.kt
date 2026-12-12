@@ -45,10 +45,18 @@ object PostInspector {
             } catch (_: Exception) { null }
         }.distinct().take(500).toList()
     }
-    fun discover(source: String): List<String> = postLinks(fetchHtml(source), source)
-    fun inspect(raw: String): PostPreview = parse(fetchHtml(raw))
+    fun discover(source: String): List<String> = postLinks(fetchPage(source).html, source)
+    fun inspect(raw: String): PostPreview = parse(fetchPage(raw).html)
+    data class HtmlPage(val html: String, val finalUrl: String)
+    fun resolvePost(raw: String): String {
+        val page = fetchPage(raw)
+        // The final redirected permalink works with Facebook embeds more reliably than
+        // og:url, which may include a descriptive slug that the embed rejects.
+        return page.finalUrl
+    }
+    fun publicHtml(raw: String): String = fetchPage(raw).html
 
-    private fun fetchHtml(raw: String): String {
+    private fun fetchPage(raw: String): HtmlPage {
         var current = URI(raw.trim()).normalize().toString()
         repeat(MAX_REDIRECTS + 1) { hop ->
             require(allowedUrl(current)) { "Disallowed destination" }
@@ -79,7 +87,7 @@ object PostInspector {
                         }
                         out.toByteArray()
                     }
-                    return bytes.toString(Charsets.UTF_8)
+                    return HtmlPage(bytes.toString(Charsets.UTF_8), current)
                 }
             } finally { conn.disconnect() }
         }
