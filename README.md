@@ -1,11 +1,5 @@
 # FreeData Reader
 
-Experimental Android reader for people with restricted connectivity. The current development build can select local chapter images, reorder them, and read vertically or page by page. It can save Facebook source URLs locally and includes an isolated, logged-out post preview experiment; the experiment does not discover all images or import chapters.
+An Arabic-first Android reader experiment for combining chapter references from multiple Facebook Pages and groups. The local catalog groups matching series and chapter numbers and preserves source alternatives. Users can correct guessed titles, search the catalog and attach locally selected images for vertical or paged reading.
 
-## Status
-
-This is an early development project, not a release. Automatic page/group discovery, a multi-series library, chapter downloads and private-group integration are not implemented. Access to Facebook, Meta's media CDN, image quality, and carrier charges depend on the connection and must be tested. No credentials or cookies are requested. Use content you have permission to read and redistribute.
-
-## Build
-
-Android SDK 35 and JDK 17 are required. Run `./gradlew :app:testDebugUnitTest :app:assembleDebug`. The debug APK is not a signed release. No analytics or third-party source repositories are enabled.
+Public-source scanning is experimental, limited to links exposed in logged-out HTML, and may find nothing; private content is not supported. A post preview or catalog reference is not a downloaded chapter. Full image extraction, reliable source discovery, offline downloads and carrier-plan access remain unfinished.

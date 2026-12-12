@@ -38,13 +38,22 @@ class MainActivity : ComponentActivity() {
         var selectedTab by remember { mutableIntStateOf(0) }
         var pages by remember { mutableStateOf(store.load()) }
         var sources by remember { mutableStateOf(store.loadSources()) }
+        var versions by remember { mutableStateOf(store.versions()) }
+        var currentVersion by remember { mutableStateOf<CatalogVersion?>(null) }
+        var importMessage by remember { mutableStateOf<Boolean?>(null) }
+        var scanResult by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+        var scanning by remember { mutableStateOf(false) }
         var paged by remember { mutableStateOf(false) }
         var address by remember { mutableStateOf("") }
         var preview by remember { mutableStateOf<PostPreview?>(null) }
         var busy by remember { mutableStateOf(false) }
         var failed by remember { mutableStateOf(false) }
         val scope = rememberCoroutineScope()
-        fun persist(next: List<String>) { store.save(next); pages = next }
+        fun persist(next: List<String>) {
+            val version = currentVersion
+            if (version == null) store.save(next) else store.savePages(version.id, next)
+            pages = next; versions = store.versions()
+        }
         val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
             if (uris.isNotEmpty()) {
                 val allowed = uris.take(200).mapNotNull { uri ->
@@ -61,12 +70,19 @@ class MainActivity : ComponentActivity() {
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(16.dp))
                 TabRow(selectedTabIndex = selectedTab) {
                     Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text(stringResource(R.string.local)) })
-                    Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(stringResource(R.string.sources)) })
+                    Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text(stringResource(R.string.catalog)) })
+                    Tab(selected = selectedTab == 2, onClick = { selectedTab = 2 }, text = { Text(stringResource(R.string.sources)) })
                 }
             }
         }) { padding ->
             if (selectedTab == 0) {
                 Column(Modifier.padding(padding).fillMaxSize()) {
+                    currentVersion?.let { v ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${v.series} • ${v.chapter}", modifier = Modifier.weight(1f).padding(8.dp))
+                            TextButton(onClick = { currentVersion = null; pages = store.load() }) { Text(stringResource(R.string.scratch_chapter)) }
+                        }
+                    }
                     Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { picker.launch(arrayOf("image/*")) }) { Text(stringResource(R.string.choose_images)) }
                         TextButton(onClick = { paged = !paged }) { Text(stringResource(if (paged) R.string.vertical else R.string.paged)) }
@@ -100,11 +116,23 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            } else if (selectedTab == 1) {
+                Box(Modifier.padding(padding)) {
+                    CatalogScreen(store, versions, onChange = {
+                        versions = store.versions()
+                        if (currentVersion != null) {
+                            val updated = versions.firstOrNull { it.id == currentVersion?.id }
+                            if (updated == null) { currentVersion = null; pages = store.load() } else currentVersion = updated
+                        }
+                    }, onOpen = { item ->
+                        currentVersion = item; pages = store.loadPages(item.id); selectedTab = 0
+                    })
+                }
             } else {
                 Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(R.string.source_title), style = MaterialTheme.typography.titleLarge)
                     Text(stringResource(R.string.source_info))
-                    OutlinedTextField(value = address, onValueChange = { address = it; preview = null; failed = false }, label = { Text(stringResource(R.string.source_hint)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(value = address, onValueChange = { address = it.take(2048); preview = null; failed = false; importMessage = null }, label = { Text(stringResource(R.string.source_hint)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(enabled = !busy && address.length <= 2048 && PostInspector.allowedUrl(address.trim()) && sources.size < 100, onClick = {
                         store.addSource(address.trim()); sources = store.loadSources()
@@ -125,6 +153,14 @@ class MainActivity : ComponentActivity() {
                         info.description?.let { Text(it) }
                         Text(stringResource(if (info.hasFacebookImage) R.string.image_found else R.string.no_image))
                         Text(stringResource(R.string.incomplete))
+                        CatalogKeys.guess(info.description)?.let { (name, number) ->
+                            Text(stringResource(R.string.suggested, name, number))
+                            OutlinedButton(onClick = {
+                                importMessage = store.addVersion(name, number, address.trim(), address.trim(), guessed = true)
+                                versions = store.versions()
+                            }) { Text(stringResource(R.string.add_suggestion)) }
+                        }
+                        importMessage?.let { added -> Text(stringResource(if (added) R.string.suggestion_added else R.string.invalid_entry)) }
                     }
                     if (sources.isNotEmpty()) {
                         Text(stringResource(R.string.saved_sources), style = MaterialTheme.typography.titleMedium)
@@ -134,6 +170,40 @@ class MainActivity : ComponentActivity() {
                                 TextButton(onClick = { store.removeSource(saved); sources = store.loadSources() }) { Text(stringResource(R.string.remove)) }
                             }
                         }
+                    }
+                    HorizontalDivider()
+                    Text(stringResource(R.string.scan_explanation), style = MaterialTheme.typography.bodySmall)
+                    Button(enabled = !busy && !scanning && address.trim() in sources, onClick = {
+                        val selected = address.trim(); val alreadyChecked = store.checkedPosts(selected)
+                        scanning = true; scanResult = null
+                        scope.launch {
+                            val found = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    val links = PostInspector.discover(selected).filterNot { it in alreadyChecked }.take(10)
+                                    links.map { link -> link to runCatching { PostInspector.inspect(link) }.getOrNull() }
+                                }
+                            }
+                            val results = found.getOrNull()
+                            if (results != null && selected in store.loadSources()) {
+                                var added = 0
+                                results.forEach { (link, preview) ->
+                                    if (preview != null) {
+                                        CatalogKeys.guess(preview.description)?.let { (name, chapter) ->
+                                            if (store.addVersion(name, chapter, selected, link, guessed = true)) added++
+                                        }
+                                        store.markChecked(selected, link)
+                                    }
+                                }
+                                versions = store.versions(); scanResult = results.size to added
+                            } else scanResult = -1 to 0
+                            scanning = false
+                        }
+                    }) { Text(stringResource(if (scanning) R.string.scanning else R.string.scan_source)) }
+                    TextButton(enabled = !busy && !scanning && address.trim() in sources, onClick = {
+                        store.resetChecks(address.trim()); scanResult = null
+                    }) { Text(stringResource(R.string.reset_scan)) }
+                    scanResult?.let { (checked, added) ->
+                        Text(if (checked < 0) stringResource(R.string.scan_failed) else stringResource(R.string.scan_summary, checked, added))
                     }
                     Text(stringResource(R.string.cost_warning), style = MaterialTheme.typography.bodySmall)
                 }

@@ -31,7 +31,24 @@ object PostInspector {
         return PostPreview(meta("og:title"), meta("og:description"), img != null && allowedUrl(img, image = true))
     }
 
-    fun inspect(raw: String): PostPreview {
+    /** Returns only post links present in the public HTML; never uses a login session. */
+    fun postLinks(html: String, base: String): List<String> {
+        if (!allowedUrl(base)) return emptyList()
+        return Jsoup.parse(html, base).select("a[href]").asSequence().mapNotNull { a ->
+            try {
+                val u = URI(a.absUrl("href"))
+                val path = u.path ?: ""
+                val postPath = Regex("^/[^/]+/posts/(?:[^/]+/)?[0-9]+/?$").matches(path) ||
+                    Regex("^/[0-9]+/posts/[0-9]+/?$").matches(path) ||
+                    Regex("^/groups/[^/]+/posts/[0-9]+/?$").matches(path)
+                if (!postPath) null else URI("https", null, u.host?.lowercase(java.util.Locale.ROOT), -1, path.trimEnd('/'), null, null).toString().takeIf { allowedUrl(it) }
+            } catch (_: Exception) { null }
+        }.distinct().take(500).toList()
+    }
+    fun discover(source: String): List<String> = postLinks(fetchHtml(source), source)
+    fun inspect(raw: String): PostPreview = parse(fetchHtml(raw))
+
+    private fun fetchHtml(raw: String): String {
         var current = URI(raw.trim()).normalize().toString()
         repeat(MAX_REDIRECTS + 1) { hop ->
             require(allowedUrl(current)) { "Disallowed destination" }
@@ -62,7 +79,7 @@ object PostInspector {
                         }
                         out.toByteArray()
                     }
-                    return parse(bytes.toString(Charsets.UTF_8))
+                    return bytes.toString(Charsets.UTF_8)
                 }
             } finally { conn.disconnect() }
         }
