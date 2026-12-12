@@ -55,6 +55,8 @@ fun LibraryScreen(
     lastSyncAt: Long,
     coolingSources: Int,
     loading: Boolean,
+    checkingNow: Boolean,
+    onCheckNow: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var grid by rememberSaveable { mutableStateOf(true) }
@@ -123,6 +125,8 @@ fun LibraryScreen(
                 unreadOnly = unreadOnly,
                 lastSyncAt = lastSyncAt,
                 coolingSources = coolingSources,
+                checkingNow = checkingNow,
+                onCheckNow = onCheckNow,
                 onShowAll = { unreadOnly = false })
             grid -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 108.dp),
@@ -156,6 +160,8 @@ private fun EmptyLibrary(
     unreadOnly: Boolean,
     lastSyncAt: Long,
     coolingSources: Int,
+    checkingNow: Boolean,
+    onCheckNow: () -> Unit,
     onShowAll: () -> Unit,
 ) {
     Column(
@@ -172,9 +178,11 @@ private fun EmptyLibrary(
             TextButton(onClick = onShowAll) { Text(stringResource(R.string.filter_all)) }
             return
         }
-        CircularProgressIndicator(Modifier.padding(bottom = 20.dp))
+        if (checkingNow) {
+            CircularProgressIndicator(Modifier.padding(bottom = 20.dp))
+        }
         Text(
-            stringResource(R.string.empty_library_working),
+            if (checkingNow) stringResource(R.string.checking_now) else stringResource(R.string.empty_library_working),
             style = MaterialTheme.typography.titleMedium)
         Text(
             when {
@@ -185,6 +193,14 @@ private fun EmptyLibrary(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp))
+        // Only offered when there is genuinely nothing to read. The engine runs regardless.
+        if (!checkingNow) {
+            androidx.compose.material3.OutlinedButton(
+                onClick = onCheckNow,
+                modifier = Modifier.padding(top = 20.dp)) {
+                Text(stringResource(R.string.check_now))
+            }
+        }
     }
 }
 

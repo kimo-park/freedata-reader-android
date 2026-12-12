@@ -90,6 +90,39 @@ object CatalogKeys {
         return title to (chapter(match.groupValues[2]) ?: return null)
     }
 
+    /**
+     * Identity of the *page* a post came from, not the post itself. Two posts of the same chapter
+     * published by the same page must collapse to one row even if the links differ (`?ref=`,
+     * different ids for a re-upload, a group vs its slug path).
+     */
+    fun sourceKey(url: String): String? {
+        val uri = try { java.net.URI(url) } catch (_: Exception) { return null }
+        val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+        val path = uri.path ?: return null
+        val segments = path.trim('/').split('/').filter { it.isNotEmpty() }
+        if (segments.isEmpty()) return null
+        // Normalise the shapes that matter: /groups/<id>/posts/.., /<page>/posts/.., /profile.php
+        val owner = when {
+            segments[0] == "groups" && segments.size >= 2 -> "groups/${segments[1]}"
+            segments[0] == "profile.php" -> "profile.php"
+            segments[0] == "share" -> "share"
+            else -> segments[0]
+        }
+        return "$host/$owner".lowercase(Locale.ROOT)
+    }
+
+    /**
+     * Strips the parts of a post URL that change without the post changing, so the same chapter
+     * reposted or re-linked is recognised. Query strings are dropped entirely: Facebook's
+     * tracking params (`?ref=`, `?__tn__`, `?sfnsn`) are noise.
+     */
+    fun postKey(url: String): String? {
+        val uri = try { java.net.URI(url) } catch (_: Exception) { return null }
+        val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+        val path = (uri.path ?: return null).trimEnd('/')
+        return "$host$path".lowercase(Locale.ROOT)
+    }
+
     /** Cover image host allowlist is the same one used for post media. */
     fun isCover(value: String?): Boolean = value != null && value.length <= 8192 && PostInspector.allowedUrl(value, image = true)
 }

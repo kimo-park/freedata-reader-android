@@ -41,7 +41,7 @@
     <string name="source_invalid">أدخل رابط صفحة أو مجموعة أو منشور عام على فيسبوك.</string>
     <string name="rights_note">أضف فقط المحتوى المسموح لك بقراءته ومشاركته.</string>
     <string name="reader_tap_hint">اضغط الوسط لإظهار الأدوات</string>
-    <string name="empty_library_working">جارٍ بناء مكتبتك</string>
+    <string name="empty_library_working">لا توجد سلاسل بعد</string>
     <string name="empty_library_first">التطبيق يبحث بالفعل. ستظهر الفصول هنا تلقائياً.</string>
     <string name="empty_library_last">آخر فحص %1$s. تظهر الفصول الجديدة هنا تلقائياً.</string>
     <string name="empty_library_cooling">%1$d مصادر طلبت التمهّل. ستُعاد المحاولة تلقائياً.</string>
@@ -66,4 +66,15 @@
     <string name="notif_new_chapters_title">%1$d فصلاً جديداً</string>
     <string name="notif_new_chapters_text">اضغط لفتح مكتبتك</string>
     <string name="series_auto_updating">يتحدّث تلقائياً — تظهر الفصول الجديدة هنا بنفسها</string>
+    <string name="check_now">افحص الآن</string>
+    <string name="checking_now">جارٍ الفحص…</string>
+    <string name="chapters_have_alternatives">حتى %1$d مصادر للفصل</string>
+    <string name="alternatives_count">%1$d مصادر</string>
+    <string name="show_alternatives">قارِن المصادر</string>
+    <string name="hide_alternatives">إخفاء المصادر</string>
+    <string name="fetch_images">جلب الصور</string>
+    <string name="batch_title">أعمال جديدة في كل فحص</string>
+    <string name="batch_info">كل فحص يضيف بضعة أعمال جديدة بدل كل شيء دفعة واحدة، حتى لا يُنزّل التشغيل الأول كتالوجاً كاملاً. الأعمال الموجودة في مكتبتك تحصل دائماً على فصولها الجديدة.</string>
+    <string name="batch_value">%1$d عملاً جديداً في كل فحص</string>
+    <string name="open_local">فتح</string>
 </resources>

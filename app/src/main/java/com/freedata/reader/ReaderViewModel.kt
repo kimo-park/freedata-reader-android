@@ -39,6 +39,10 @@ data class UiState(
     val loading: Boolean = true,
     /** Sources that are currently cooled off, for the "still looking" hint. */
     val coolingSources: Int = 0,
+    /** True while a user-triggered pass is running, so the button can show progress. */
+    val checkingNow: Boolean = false,
+    /** How many new series the last pass was allowed to add. */
+    val batchSize: Int = DiscoverQueue.DEFAULT_BATCH,
 )
 
 /** One-off user feedback that should not be re-shown on rotation. */
@@ -62,7 +66,8 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(UiState(
         paged = prefs.getBoolean("paged", true),
         syncEnabled = syncPrefs.getBoolean("enabled", true),
-        intervalMinutes = SyncSchedule.minutes(syncPrefs)))
+        intervalMinutes = SyncSchedule.minutes(syncPrefs),
+        batchSize = DiscoverQueue.batchSize(syncPrefs)))
     val state: StateFlow<UiState> = _state.asStateFlow()
 
     private val _events = MutableSharedFlow<Event>(extraBufferCapacity = 8)
@@ -259,6 +264,41 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeSource(url: String) {
         launchIo { store.removeSource(url); refreshLibrary() }
+    }
+
+    /**
+     * The one manual control: "I don't see anything, go look now".
+     *
+     * It is a nudge, not a different code path. It runs the same engine, respects the same
+     * cooldowns, and adds the same small batch. Pressing it repeatedly cannot flood the library or
+     * hammer Facebook, because the retry policy still decides what is actually eligible.
+     */
+    fun checkNow() {
+        if (_state.value.checkingNow) return
+        _state.update { it.copy(checkingNow = true) }
+        viewModelScope.launch {
+            val prefs = getApplication<Application>().getSharedPreferences("sync", Context.MODE_PRIVATE)
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching { SyncEngine.runOnce(getApplication(), store) }.getOrNull()
+            }
+            prefs.edit().putLong("last_pass", System.currentTimeMillis()).apply()
+            _state.update { it.copy(checkingNow = false) }
+            refreshLibrary()
+            _events.tryEmit(
+                Event.Notice(
+                    when {
+                        outcome == null -> "Could not reach anything — will retry on its own"
+                        outcome.foundSomething -> "${outcome.newChapters} new chapters found"
+                        outcome.report?.batchFull == true -> "Batch full — new series arrive on the next pass"
+                        outcome.blockedSources > 0 -> "Some sources are cooling down; retrying automatically"
+                        else -> "Nothing new right now"
+                    }))
+        }
+    }
+
+    fun setBatchSize(size: Int) {
+        DiscoverQueue.setBatchSize(syncPrefs, size)
+        _state.update { it.copy(batchSize = DiscoverQueue.batchSize(syncPrefs)) }
     }
 
     fun setSyncEnabled(enabled: Boolean) {

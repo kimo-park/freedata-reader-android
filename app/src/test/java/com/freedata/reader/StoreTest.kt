@@ -87,11 +87,26 @@ class StoreTest {
 
     @Test fun removingASeriesRemovesEveryAlternativeInIt() {
         addChapter()
-        addChapter(post = "https://www.facebook.com/other/posts/9")
+        // A second *page* publishing the same chapter is a genuine alternative and is kept.
+        store.addChapter("Solo Leveling", "60", "https://www.facebook.com/other",
+            "https://www.facebook.com/other/posts/9", guessed = true)
         val id = store.series().first().id
-        assertEquals(2, store.seriesDetail(id)!!.chapters.size)
+        val chapters = store.seriesDetail(id)!!.chapters
+        assertEquals(2, chapters.size)
+        assertEquals("both are chapter 60, not two chapters", setOf("60"), chapters.map { it.number }.toSet())
+        assertEquals("but the series counts it once", 1, store.series().first().chapterCount)
         store.removeSeries(id)
         assertTrue(store.series().isEmpty())
+    }
+
+    @Test fun theSamePageReuploadingAChapterRefreshesItsLinkInsteadOfDuplicating() {
+        addChapter(number = "60", post = "https://www.facebook.com/page/posts/1")
+        // Same page, same chapter, different post id: a re-upload, not a new chapter.
+        assertFalse(addChapter(number = "60", post = "https://www.facebook.com/page/posts/2"))
+        val detail = store.seriesDetail(store.series().first().id)!!
+        assertEquals(1, detail.chapters.size)
+        assertEquals("the link was refreshed to the newer post", "https://www.facebook.com/page/posts/2",
+            detail.chapters.single().post)
     }
 
     @Test fun chaptersAreOrderedNumericallyNotLexically() {

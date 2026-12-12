@@ -129,7 +129,9 @@ private fun ReaderRoot(vm: ReaderViewModel, shared: String?, onSharedConsumed: (
                 onSettings = { vm.openSettings() },
                 lastSyncAt = state.lastSyncAt,
                 coolingSources = state.coolingSources,
-                loading = state.loading)
+                loading = state.loading,
+                checkingNow = state.checkingNow,
+                onCheckNow = { vm.checkNow() })
 
             is Screen.SeriesDetail -> {
                 BackHandler { vm.back() }
@@ -162,7 +164,9 @@ private fun ReaderRoot(vm: ReaderViewModel, shared: String?, onSharedConsumed: (
                     onSyncEnabled = { vm.setSyncEnabled(it) },
                     onInterval = { vm.setIntervalMinutes(it) },
                     onAddSource = { vm.addSource(it) },
-                    onRemoveSource = { vm.removeSource(it) })
+                    onRemoveSource = { vm.removeSource(it) },
+                    batchSize = state.batchSize,
+                    onBatchSize = { vm.setBatchSize(it) })
             }
 
             is Screen.Reader -> {

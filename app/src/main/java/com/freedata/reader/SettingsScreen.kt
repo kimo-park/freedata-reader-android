@@ -55,6 +55,8 @@ fun SettingsScreen(
     onInterval: (Int) -> Unit,
     onAddSource: (String) -> Boolean,
     onRemoveSource: (String) -> Unit,
+    batchSize: Int,
+    onBatchSize: (Int) -> Unit,
 ) {
     var adding by remember { mutableStateOf(false) }
     var newSource by rememberSaveable { mutableStateOf("") }
@@ -107,6 +109,22 @@ fun SettingsScreen(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+            }
+
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.batch_title), style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        stringResource(R.string.batch_info),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(R.string.batch_value, batchSize), style = MaterialTheme.typography.bodyMedium)
+                    Slider(
+                        value = batchSize.toFloat(),
+                        onValueChange = { onBatchSize(it.toInt()) },
+                        valueRange = 1f..50f,
+                        steps = 48)
                 }
             }
 

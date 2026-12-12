@@ -59,6 +59,7 @@ fun SeriesScreen(
     var renaming by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf(detail.series.title) }
     val chapters = detail.chapters
+    val groups = detail.groups.ifEmpty { Store.groupChapters(chapters) }
 
     Scaffold(
         topBar = {
@@ -110,6 +111,14 @@ fun SeriesScreen(
                                 stringResource(R.string.series_sources, chapters.map { it.source }.distinct().size),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            // Surfaces the "one page has all 60 chapters, another has 3" case.
+                            val widest = groups.maxOfOrNull { it.alternatives.size } ?: 1
+                            if (widest > 1) {
+                                Text(
+                                    stringResource(R.string.chapters_have_alternatives, widest),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                     detail.series.description?.let {
@@ -144,11 +153,12 @@ fun SeriesScreen(
                 }
                 HorizontalDivider()
             }
-            items(chapters, key = { it.id }) { chapter ->
-                ChapterRow(
-                    chapter = chapter,
-                    onClick = { if (chapter.hasPages) onOpenChapter(chapter) else onFetchChapter(chapter) },
-                    onToggleRead = { onToggleRead(chapter, !chapter.read) })
+            items(groups, key = { it.number }) { group ->
+                ChapterGroupRow(
+                    group = group,
+                    onOpenChapter = onOpenChapter,
+                    onFetchChapter = onFetchChapter,
+                    onToggleRead = onToggleRead)
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
             item {
@@ -184,5 +194,67 @@ fun SeriesScreen(
                 TextButton(onClick = { renaming = false; onRename(newName) }) { Text(stringResource(R.string.save_changes)) }
             },
             dismissButton = { TextButton(onClick = { renaming = false }) { Text(stringResource(R.string.cancel)) } })
+    }
+}
+
+/**
+ * One chapter, with every page that posted it. The chosen alternative is the one with the most
+ * local pages, because that is the one most likely to actually be readable; the others stay one
+ * tap away so a low-quality scan can be swapped for a better one.
+ */
+@Composable
+private fun ChapterGroupRow(
+    group: ChapterGroup,
+    onOpenChapter: (Chapter) -> Unit,
+    onFetchChapter: (Chapter) -> Unit,
+    onToggleRead: (Chapter, Boolean) -> Unit,
+) {
+    var expanded by remember(group.number) { mutableStateOf(false) }
+    val best = group.best
+    val extra = group.alternatives.size - 1
+
+    Column {
+        ChapterRow(
+            chapter = best,
+            onClick = { if (best.hasPages) onOpenChapter(best) else onFetchChapter(best) },
+            onToggleRead = { onToggleRead(best, !best.read) },
+            onMenu = if (extra > 0) { { expanded = !expanded } } else null)
+
+        if (extra > 0) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.alternatives_count, group.alternatives.size),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary)
+                TextButton(onClick = { expanded = !expanded }) {
+                    Text(stringResource(if (expanded) R.string.hide_alternatives else R.string.show_alternatives))
+                }
+            }
+        }
+
+        if (expanded) {
+            group.alternatives.forEach { alt ->
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 32.dp, end = 16.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            alt.source.substringAfter("facebook.com/").trimEnd('/'),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1)
+                        Text(
+                            if (alt.pageCount > 0) stringResource(R.string.pages_local, alt.pageCount)
+                            else stringResource(R.string.pages_none),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = { if (alt.hasPages) onOpenChapter(alt) else onFetchChapter(alt) }) {
+                        Text(stringResource(if (alt.pageCount > 0) R.string.open_local else R.string.fetch_images))
+                    }
+                }
+            }
+        }
     }
 }

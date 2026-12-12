@@ -33,6 +33,8 @@ data class ScanReport(
     val unavailable: Int,
     val cancelled: Boolean,
     val results: List<SourceResult> = emptyList(),
+    val newSeries: Int = 0,
+    val batchFull: Boolean = false,
 ) {
     val reachedAnything: Boolean get() = results.any { it.failure == Failure.NONE || it.failure == Failure.EMPTY }
 }
@@ -54,12 +56,20 @@ object Scanner {
     private const val MAX_ADDED_PER_RUN = 400
     private const val MAX_CONSECUTIVE_FAILURES = 5
 
+    /** Once the new-series budget is spent, keep updating known series but with a smaller cap. */
+    private const val KNOWN_ONLY_POSTS_PER_SOURCE = 25
+
     data class Options(
         val maxSources: Int = MAX_SOURCES,
         val maxPostsPerSource: Int = MAX_POSTS_PER_SOURCE,
         val budgetMs: Long = 8 * 60 * 1000,
         /** Skip sources that are not eligible yet. */
         val respectCooldown: Boolean = true,
+        /**
+         * How many brand-new series one pass may introduce. Existing series keep receiving new
+         * chapters without counting against this, so an established library still updates.
+         */
+        val newSeriesBudget: Int = DiscoverQueue.DEFAULT_BATCH,
     )
 
     fun run(
@@ -93,6 +103,10 @@ object Scanner {
         val results = mutableListOf<SourceResult>()
         var inspected = 0
         var newPosts = 0
+        // Series already in the library at the start of this pass, so "new" means genuinely new.
+        val knownSeries = store.series().map { it.key }.toHashSet()
+        var newSeriesUsed = 0
+        var budgetExhausted = false
         val touched = linkedSetOf<String>()
         publish()
 
@@ -125,6 +139,12 @@ object Scanner {
                 continue
             }
 
+            // A full batch does not stop the pass; it only stops *new* series from entering.
+            // The remaining posts are still read so existing series get their new chapters.
+            val postsToRead = if (newSeriesUsed >= options.newSeriesBudget)
+                links.take(KNOWN_ONLY_POSTS_PER_SOURCE)
+            else links.take(options.maxPostsPerSource)
+
             val known = store.checkedPosts(source)
             var perSourceAdded = 0
             var failuresInARow = 0
@@ -132,7 +152,7 @@ object Scanner {
             var postsRead = 0
             var retryHint: Long? = null
 
-            for (link in links.take(options.maxPostsPerSource)) {
+            for (link in postsToRead) {
                 if (clock.now() - started > options.budgetMs) break
                 if (failuresInARow >= MAX_CONSECUTIVE_FAILURES) break
                 if (state.added >= MAX_ADDED_PER_RUN) break
@@ -173,13 +193,25 @@ object Scanner {
                 val fromCaption = CatalogKeys.guess(info.description)
                 if (fromCaption != null) {
                     val (seriesTitle, number) = fromCaption
-                    if (store.addChapter(seriesTitle, number, source, link, guessed = true)) {
-                        state = state.copy(added = state.added + 1)
-                        perSourceAdded++
-                        touched += CatalogKeys.title(seriesTitle)
+                    val key = CatalogKeys.title(seriesTitle)
+                    val isNewSeries = key !in knownSeries
+                    // A brand-new series only gets in while the batch has room. Chapters of a
+                    // series we already have are always imported: that is the "update" half.
+                    if (isNewSeries && newSeriesUsed >= options.newSeriesBudget) {
+                        budgetExhausted = true
+                    } else {
+                        if (store.addChapter(seriesTitle, number, source, link, guessed = true)) {
+                            state = state.copy(added = state.added + 1)
+                            perSourceAdded++
+                            touched += key
+                            if (isNewSeries) {
+                                knownSeries += key
+                                newSeriesUsed++
+                            }
+                        }
+                        val cover = info.image?.takeIf { CatalogKeys.isCover(it) }
+                        if (cover != null) store.enrichSeries(key, null, cover)
                     }
-                    val cover = info.image?.takeIf { CatalogKeys.isCover(it) }
-                    if (cover != null) store.enrichSeries(CatalogKeys.title(seriesTitle), null, cover)
                 }
 
                 store.markChecked(source, link)
@@ -237,7 +269,9 @@ object Scanner {
             series = touched.size,
             unavailable = state.unavailable,
             cancelled = state.cancelled,
-            results = results)
+            results = results,
+            newSeries = newSeriesUsed,
+            batchFull = budgetExhausted)
     }
 
     private fun escalate(current: Failure, next: Failure): Failure = when {

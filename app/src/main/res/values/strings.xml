@@ -41,7 +41,7 @@
     <string name="source_invalid">Enter a public Facebook page, group or post link.</string>
     <string name="rights_note">Only add content you have the right to read and share.</string>
     <string name="reader_tap_hint">Tap the middle to show controls</string>
-    <string name="empty_library_working">Building your library</string>
+    <string name="empty_library_working">No series yet</string>
     <string name="empty_library_first">The app is already searching. Chapters appear here on their own.</string>
     <string name="empty_library_last">Last checked %1$s. New chapters appear here on their own.</string>
     <string name="empty_library_cooling">%1$d sources asked to slow down. Retrying automatically.</string>
@@ -66,4 +66,15 @@
     <string name="notif_new_chapters_title">%1$d new chapters</string>
     <string name="notif_new_chapters_text">Tap to open your library</string>
     <string name="series_auto_updating">Updates itself — new chapters appear here automatically</string>
+    <string name="check_now">Check now</string>
+    <string name="checking_now">Checking now…</string>
+    <string name="chapters_have_alternatives">Up to %1$d sources per chapter</string>
+    <string name="alternatives_count">%1$d sources</string>
+    <string name="show_alternatives">Compare sources</string>
+    <string name="hide_alternatives">Hide sources</string>
+    <string name="fetch_images">Fetch images</string>
+    <string name="batch_title">New series per check</string>
+    <string name="batch_info">Each check adds a few new series instead of everything at once, so the first launch does not download a whole catalogue. Series already in your library always get their new chapters.</string>
+    <string name="batch_value">%1$d new series per check</string>
+    <string name="open_local">Open</string>
 </resources>

@@ -20,8 +20,9 @@ import java.io.File
   7 series table, chapters keyed to a series, read/added_at/last_read columns
  *  8 source_checks.checked_at
  *  9 source_health (per-source retry state)
+ * 10 chapter identity: source_key + post_key, so the same chapter from several pages merges
  */
-class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 9) {
+class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 10) {
 
     companion object {
         /** How long an inspected post is considered "already seen". */
@@ -40,8 +41,15 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 9) 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("CREATE TABLE sources (url TEXT PRIMARY KEY NOT NULL)")
         if (oldVersion < 4) db.execSQL("CREATE TABLE source_checks (source TEXT NOT NULL, post TEXT NOT NULL, checked_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(source, post))")
+        // v3 never had source_checks, so it is created above already carrying checked_at; only
+        // v4..v7 have the table without the column. Using an open-ended range here (4 until 8)
+        // would try to add the column to the fresh v3 table and crash the upgrade.
         if (oldVersion in 4 until 8) db.execSQL("ALTER TABLE source_checks ADD COLUMN checked_at INTEGER NOT NULL DEFAULT 0")
         if (oldVersion < 9) createHealth(db)
+        if (oldVersion in 3 until 10) {
+            db.execSQL("ALTER TABLE catalog_versions ADD COLUMN source_key TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE catalog_versions ADD COLUMN post_key TEXT NOT NULL DEFAULT ''")
+        }
         if (oldVersion < 3) {
             createCatalog(db)
         } else if (oldVersion < 7) {
@@ -57,6 +65,78 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 9) 
             // upgraded library ends up identical to a fresh install, instead of carrying legacy
             // columns and names forever.
             rebuildLegacyCatalog(db)
+        }
+        // Runs last: the legacy rebuild recreates the table, and an upgrade from v3..v6 only has
+        // the new columns after it. Every pre-v10 row still has empty keys, so fill them from the
+        // link it was stored with and then enforce one row per (series, chapter, page).
+        if (oldVersion in 3 until 10) {
+            backfillIdentity(db)
+            // An older build could store the same chapter twice from the same page if the post
+            // link differed. Fold those together first, or the unique index below would throw and
+            // crash the upgrade. This raw version (no nested transaction) is safe inside onUpgrade.
+            foldDuplicateChapters(db)
+            db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS chapter_identity " +
+                "ON catalog_versions(series_id, number, source_key)")
+        }
+    }
+
+    /**
+     * The migration-time twin of [mergeDuplicateChapters]: same rule (keep the row with the most
+     * pages, else the lowest id, and carry the read flag over), but it runs on the open upgrade
+     * handle and opens no transaction of its own.
+     *
+     * Rows with an empty source_key are left completely alone. They could not be attributed to a
+     * page, so they have no identity to collide on, and deleting them would throw away chapters
+     * the reader may still be able to open.
+     */
+    private fun foldDuplicateChapters(db: SQLiteDatabase) {
+        // Only real identity collisions: a non-empty key shared by more than one row.
+        val groups = mutableListOf<Triple<Long, String, String>>()
+        db.rawQuery(
+            "SELECT series_id, number, source_key FROM catalog_versions " +
+                "WHERE source_key<>'' GROUP BY series_id, number, source_key HAVING count(*)>1",
+            null).use { c ->
+            while (c.moveToNext()) groups += Triple(c.getLong(0), c.getString(1), c.getString(2))
+        }
+        for ((seriesId, number, sourceKey) in groups) {
+            // Survivor: the copy with the most downloaded pages, then the oldest row.
+            val rows = db.rawQuery(
+                "SELECT v.id, (SELECT count(*) FROM catalog_pages p WHERE p.version_id=v.id) AS pages " +
+                    "FROM catalog_versions v WHERE v.series_id=? AND v.number=? AND v.source_key=? " +
+                    "ORDER BY pages DESC, v.id",
+                arrayOf(seriesId.toString(), number, sourceKey)).use { c ->
+                buildList { while (c.moveToNext()) add(c.getLong(0)) }
+            }
+            val survivor = rows.firstOrNull() ?: continue
+            for (doomed in rows.drop(1)) {
+                // Fold progress across the copies: if any copy was read, the survivor is read.
+                db.execSQL("UPDATE catalog_versions SET read=1 WHERE id=? AND EXISTS " +
+                    "(SELECT 1 FROM catalog_versions d WHERE d.id=? AND d.read=1)",
+                    arrayOf<Any>(survivor, doomed))
+                db.delete("catalog_pages", "version_id=?", arrayOf(doomed.toString()))
+                db.delete("catalog_versions", "id=?", arrayOf(doomed.toString()))
+                File(context.filesDir, "chapters/$doomed").deleteRecursively()
+            }
+        }
+    }
+
+    /**
+     * Fills [catalog_versions.source_key]/[post_key] for rows written before v10, using the same
+     * rules the app now applies on insert. Rows whose source cannot be parsed keep an empty key,
+     * which the unique index tolerates (and which [addChapter] treats as "no identity").
+     */
+    private fun backfillIdentity(db: SQLiteDatabase) {
+        data class Row(val id: Long, val source: String, val post: String)
+        val rows = db.rawQuery(
+            "SELECT id, source, post FROM catalog_versions WHERE source_key=''", null).use { c ->
+            buildList { while (c.moveToNext()) add(Row(c.getLong(0), c.getString(1), c.getString(2))) }
+        }
+        for (row in rows) {
+            val sourceKey = CatalogKeys.sourceKey(row.source) ?: ""
+            val postKey = CatalogKeys.postKey(row.post) ?: ""
+            if (sourceKey.isEmpty() && postKey.isEmpty()) continue
+            db.execSQL("UPDATE catalog_versions SET source_key=?, post_key=? WHERE id=?",
+                arrayOf<Any>(sourceKey, postKey, row.id))
         }
     }
 
@@ -114,8 +194,9 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 9) 
     }
 
     private fun createCatalog(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE catalog_versions (id INTEGER PRIMARY KEY AUTOINCREMENT, series_id INTEGER NOT NULL DEFAULT 0, number TEXT NOT NULL, source TEXT NOT NULL, post TEXT NOT NULL, guessed INTEGER NOT NULL DEFAULT 0, partial INTEGER NOT NULL DEFAULT 0, last_page INTEGER NOT NULL DEFAULT 0, read INTEGER NOT NULL DEFAULT 0, added_at INTEGER NOT NULL DEFAULT 0, last_read INTEGER NOT NULL DEFAULT 0, UNIQUE(source, post))")
+        db.execSQL("CREATE TABLE catalog_versions (id INTEGER PRIMARY KEY AUTOINCREMENT, series_id INTEGER NOT NULL DEFAULT 0, number TEXT NOT NULL, source TEXT NOT NULL, post TEXT NOT NULL, source_key TEXT NOT NULL DEFAULT '', post_key TEXT NOT NULL DEFAULT '', guessed INTEGER NOT NULL DEFAULT 0, partial INTEGER NOT NULL DEFAULT 0, last_page INTEGER NOT NULL DEFAULT 0, read INTEGER NOT NULL DEFAULT 0, added_at INTEGER NOT NULL DEFAULT 0, last_read INTEGER NOT NULL DEFAULT 0, UNIQUE(source, post))")
         db.execSQL("CREATE INDEX chapter_order ON catalog_versions(series_id, number)")
+        db.execSQL("CREATE UNIQUE INDEX chapter_identity ON catalog_versions(series_id, number, source_key)")
         db.execSQL("CREATE TABLE catalog_pages (version_id INTEGER NOT NULL, position INTEGER NOT NULL, uri TEXT NOT NULL, PRIMARY KEY(version_id, position), FOREIGN KEY(version_id) REFERENCES catalog_versions(id) ON DELETE CASCADE)")
     }
 
@@ -164,6 +245,18 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 9) 
     fun resetChecks(source: String) { writableDatabase.delete("source_checks", "source=?", arrayOf(source)) }
 
     // ---------------------------------------------------------------- source health
+
+    private fun createHealth(db: SQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS source_health (" +
+            "source TEXT PRIMARY KEY NOT NULL, " +
+            "failures INTEGER NOT NULL DEFAULT 0, " +
+            "successes INTEGER NOT NULL DEFAULT 0, " +
+            "last_attempt_at INTEGER NOT NULL DEFAULT 0, " +
+            "last_success_at INTEGER NOT NULL DEFAULT 0, " +
+            "next_eligible_at INTEGER NOT NULL DEFAULT 0, " +
+            "last_failure TEXT NOT NULL DEFAULT 'NONE', " +
+            "cooldown_until INTEGER NOT NULL DEFAULT 0)")
+    }
 
     fun health(): Map<String, SourceHealth> = readableDatabase.rawQuery(
         "SELECT source, failures, successes, last_attempt_at, last_success_at, next_eligible_at, last_failure, cooldown_until FROM source_health",
@@ -232,8 +325,30 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 9) 
         try {
             val now = System.currentTimeMillis()
             val id = seriesId(db, title, CatalogKeys.title(title), now) ?: return false
+            val sourceKey = CatalogKeys.sourceKey(src) ?: ""
+            val postKey = CatalogKeys.postKey(link) ?: ""
+
+            // The same page publishing the same chapter twice (a re-upload, a different link
+            // shape, a group post and its slug post) must not create a second row. Chapter
+            // identity is (series, number, page), not (post link).
+            if (sourceKey.isNotEmpty()) {
+                val duplicate = db.rawQuery(
+                    "SELECT id FROM catalog_versions WHERE series_id=? AND number=? AND source_key=?",
+                    arrayOf(id.toString(), n, sourceKey)).use {
+                    if (it.moveToFirst()) it.getLong(0) else null
+                }
+                if (duplicate != null) {
+                    // Refresh the stored link if it is a newer one for the same chapter.
+                    db.execSQL("UPDATE catalog_versions SET post=?, post_key=? WHERE id=?",
+                        arrayOf<Any>(link, postKey, duplicate))
+                    db.setTransactionSuccessful()
+                    return false
+                }
+            }
+
             val values = ContentValues().apply {
                 put("series_id", id); put("number", n); put("source", src); put("post", link)
+                put("source_key", sourceKey); put("post_key", postKey)
                 put("guessed", if (guessed) 1 else 0); put("added_at", now)
             }
             val inserted = db.insertWithOnConflict("catalog_versions", null, values, SQLiteDatabase.CONFLICT_IGNORE) != -1L
@@ -258,8 +373,10 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 9) 
 
     fun series(): List<Series> = readableDatabase.rawQuery("""
         SELECT s.id, s.title, s.key, s.description, s.cover,
-               (SELECT count(*) FROM catalog_versions v WHERE v.series_id=s.id),
-               (SELECT count(*) FROM catalog_versions v WHERE v.series_id=s.id AND v.read=1),
+               -- Count distinct chapter numbers, not rows: a chapter published by three pages is
+               -- still one chapter to the reader.
+               (SELECT count(DISTINCT v.number) FROM catalog_versions v WHERE v.series_id=s.id),
+               (SELECT count(DISTINCT v.number) FROM catalog_versions v WHERE v.series_id=s.id AND v.read=1),
                (SELECT v.number FROM catalog_versions v WHERE v.series_id=s.id ORDER BY CAST(v.number AS REAL) DESC, v.id DESC LIMIT 1),
                s.updated_at
         FROM series s ORDER BY s.updated_at DESC, s.title COLLATE NOCASE
@@ -292,7 +409,18 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 9) 
                     addedAt = c.getLong(11), lastRead = c.getLong(12)))
             }
         }
-        return SeriesDetail(series, chapters)
+        return SeriesDetail(series, chapters, groupChapters(chapters))
+    }
+
+    companion object Grouping {
+        /**
+         * Collapses per-source alternatives into one row per chapter number. Numeric ordering,
+         * because "10" must not sort before "9".
+         */
+        fun groupChapters(chapters: List<Chapter>): List<ChapterGroup> =
+            chapters.groupBy { it.number }
+                .map { (number, alternatives) -> ChapterGroup(number, alternatives) }
+                .sortedWith(compareBy({ it.number.toDoubleOrNull() ?: Double.MAX_VALUE }, { it.number }))
     }
 
     fun chapter(id: Long): Chapter? = readableDatabase.rawQuery("""
@@ -316,6 +444,45 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 9) 
         ORDER BY CAST(v.number AS REAL), v.id LIMIT 1
     """.trimIndent(), arrayOf(seriesId.toString(), afterNumber)).use { c ->
         if (c.moveToFirst()) chapter(c.getLong(0)) else null
+    }
+
+    /**
+     * Collapses rows that describe the same chapter from the same page but arrived before v10 had
+     * an identity column. Keeps the row with pages, or the oldest, and moves anything worth keeping.
+     * Returns how many rows were removed.
+     */
+    fun mergeDuplicateChapters(): Int {
+        val db = writableDatabase
+        var removed = 0
+        db.beginTransaction()
+        try {
+            val groups = mutableListOf<Triple<Long, String, String>>() // seriesId, number, sourceKey
+            db.rawQuery("SELECT series_id, number, source_key FROM catalog_versions WHERE source_key<>'' " +
+                "GROUP BY series_id, number, source_key HAVING count(*) > 1", null).use { c ->
+                while (c.moveToNext()) groups += Triple(c.getLong(0), c.getString(1), c.getString(2))
+            }
+            groups.forEach { (seriesId, number, sourceKey) ->
+                val rows = db.rawQuery(
+                    "SELECT v.id, (SELECT count(*) FROM catalog_pages p WHERE p.version_id=v.id) AS pages, v.read " +
+                        "FROM catalog_versions v WHERE v.series_id=? AND v.number=? AND v.source_key=? " +
+                        "ORDER BY pages DESC, v.id", arrayOf(seriesId.toString(), number, sourceKey)).use { c ->
+                    buildList { while (c.moveToNext()) add(c.getLong(0)) }
+                }
+                val survivor = rows.firstOrNull() ?: return@forEach
+                rows.drop(1).forEach { doomed ->
+                    db.execSQL("UPDATE catalog_versions SET read=1 WHERE id=? AND EXISTS " +
+                        "(SELECT 1 FROM catalog_versions d WHERE d.id=? AND d.read=1)",
+                        arrayOf<Any>(survivor, doomed))
+                    db.delete("catalog_versions", "id=?", arrayOf(doomed.toString()))
+                    File(context.filesDir, "chapters/$doomed").deleteRecursively()
+                    removed++
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return removed
     }
 
     fun renameSeries(seriesId: Long, title: String): Boolean {

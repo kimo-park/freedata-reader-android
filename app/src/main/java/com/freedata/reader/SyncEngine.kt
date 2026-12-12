@@ -52,10 +52,15 @@ object SyncEngine {
             return SyncOutcome(null, 0, 0, 0, blocked)
         }
 
+        // The batch size is a user preference, so it must reach the scanner on every path
+        // (automatic service pass, worker, and the "Check now" button) rather than defaulting.
+        val batch = DiscoverQueue.batchSize(
+            context.getSharedPreferences("sync", Context.MODE_PRIVATE))
         val report = Scanner.run(
             store = store,
             sources = sources,
             health = health,
+            options = Scanner.Options(newSeriesBudget = batch),
             clock = clock,
             onProgress = onProgress,
             discover = discover,

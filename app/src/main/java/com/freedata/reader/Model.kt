@@ -35,6 +35,29 @@ data class Chapter(
     val hasPages: Boolean get() = pageCount > 0
 }
 
-data class SeriesDetail(val series: Series, val chapters: List<Chapter>)
+/**
+ * One chapter number, with every source that published it. This is the shape the reader wants:
+ * "chapter 60 exists, here are the three pages that posted it, pick one".
+ */
+data class ChapterGroup(
+    val number: String,
+    val alternatives: List<Chapter>,
+) {
+    /** Prefer a fully-downloaded alternative, then one with the most pages. */
+    val best: Chapter get() = alternatives
+        .sortedWith(compareByDescending<Chapter> { it.hasPages }
+            .thenByDescending { it.pageCount }
+            .thenBy { it.source })
+        .first()
+
+    val anyRead: Boolean get() = alternatives.any { it.read }
+    val hasPages: Boolean get() = alternatives.any { it.hasPages }
+}
+
+data class SeriesDetail(
+    val series: Series,
+    val chapters: List<Chapter>,
+    val groups: List<ChapterGroup> = emptyList(),
+)
 
 data class ReaderState(val chapter: Chapter, val pages: List<String>)
