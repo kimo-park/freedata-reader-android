@@ -18,7 +18,8 @@ class StartupTest {
 
     @Test fun applicationLaunches() {
         val app = RuntimeEnvironment.getApplication()
-        app.getSharedPreferences("source_sync", 0).edit().putBoolean("enabled", false).commit()
+        // The real app starts a foreground sync service; keep the unit test off the network.
+        app.getSharedPreferences("sync", 0).edit().putBoolean("enabled", false).commit()
         assertEquals("The Drifters", app.getString(R.string.app_name))
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         assertNotNull(controller.get())
@@ -32,6 +33,21 @@ class StartupTest {
         assertTrue(info.grantUriPermissions)
         val provider = FileProvider()
         provider.attachInfo(app, info)
+    }
+
+    /** The engine has to be able to run without any UI at all. */
+    @Test fun aSyncPassNeedsNoActivity() {
+        val app = RuntimeEnvironment.getApplication()
+        app.deleteDatabase("reader.db")
+        Store(app).use { store -> store.addSource("https://www.facebook.com/alpha") }
+        val store = Store(app)
+        val outcome = SyncEngine.runOnce(
+            app, store,
+            discover = { emptyList() },
+            meta = { error("not reached") })
+        assertEquals(0, outcome.newChapters)
+        assertTrue(outcome.report != null)
+        store.close()
     }
 
     /** A shared Facebook link must be accepted as a source rather than dropped silently. */

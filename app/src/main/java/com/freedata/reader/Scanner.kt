@@ -1,8 +1,13 @@
 package com.freedata.reader
 
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withTimeout
+/** What one source contributed to a scan. Health tracking is built from these. */
+data class SourceResult(
+    val source: String,
+    val failure: Failure,
+    val linksSeen: Int,
+    val added: Int,
+    val retryAfterMs: Long? = null,
+)
 
 /** Progress for the UI. Cheap to copy and safe to publish from a worker thread. */
 data class ScanState(
@@ -27,142 +32,220 @@ data class ScanReport(
     val series: Int,
     val unavailable: Int,
     val cancelled: Boolean,
-)
+    val results: List<SourceResult> = emptyList(),
+) {
+    val reachedAnything: Boolean get() = results.any { it.failure == Failure.NONE || it.failure == Failure.EMPTY }
+}
+
+/** Injected clock so the scan loop is deterministic in tests. */
+fun interface Clock { fun now(): Long }
 
 /**
- * Wide, automatic discovery. Given a source list it walks every source, pulls all post links it
- * can see from logged-out HTML and embedded payloads, reads each post's public metadata once,
- * and files the result into a series with cover, description and ordered chapters.
+ * The invisible engine. Given a source list it walks the sources that are due, pulls every post
+ * link it can see, reads each post's public metadata once, and files recognisable chapters into
+ * their series.
  *
- * Design rules kept from the original: bounded work, nothing is invented when a feed is
- * unavailable, and every guessed match stays marked unverified.
+ * Every step is bounded and every failure is classified rather than thrown, so one hostile or
+ * broken source cannot stop the rest of the scan.
  */
 object Scanner {
-    /** Hard ceilings so an automatic run cannot become an unbounded crawl. */
     const val MAX_SOURCES = 12
     const val MAX_POSTS_PER_SOURCE = 60
     private const val MAX_ADDED_PER_RUN = 400
-    private const val MAX_FAILURES_PER_SOURCE = 6
+    private const val MAX_CONSECUTIVE_FAILURES = 5
 
     data class Options(
         val maxSources: Int = MAX_SOURCES,
         val maxPostsPerSource: Int = MAX_POSTS_PER_SOURCE,
         val budgetMs: Long = 8 * 60 * 1000,
+        /** Skip sources that are not eligible yet. */
+        val respectCooldown: Boolean = true,
     )
 
     fun run(
         store: Store,
         sources: List<String>,
+        health: Map<String, SourceHealth> = emptyMap(),
         options: Options = Options(),
+        clock: Clock = Clock { System.currentTimeMillis() },
         onProgress: (ScanState) -> Unit = {},
         discover: (String) -> List<String> = PostInspector::discover,
         meta: (String) -> PostInspector.Meta = PostInspector::inspectMeta,
     ): ScanReport {
-        val selected = sources.distinct().take(options.maxSources.coerceAtLeast(1))
+        val now = clock.now()
+        val distinct = sources.distinct()
+
+        // Only due sources, ordered by the retry policy. This is what stops the app from
+        // hammering a blocked source every few minutes.
+        val due = if (!options.respectCooldown) distinct else {
+            val bySource = health.mapValues { it.value }
+            RetryPolicy.order(
+                distinct.map { bySource[it] ?: SourceHealth(source = it) }, now)
+                .filter { it.eligibleAt(now) }
+                .map { it.source }
+        }
+        val selected = due.take(options.maxSources.coerceAtLeast(1))
+
         var state = ScanState(running = true, sourceTotal = selected.size)
         fun publish() = onProgress(state)
 
-        val started = System.currentTimeMillis()
+        val started = clock.now()
+        val results = mutableListOf<SourceResult>()
         var inspected = 0
-        var seen = 0
-        var failures = 0
         var newPosts = 0
         val touched = linkedSetOf<String>()
         publish()
 
         for ((index, source) in selected.withIndex()) {
-            if (System.currentTimeMillis() - started > options.budgetMs) break
+            if (clock.now() - started > options.budgetMs) break
             if (store.sources().none { it == source }) continue // removed mid-run
+
             state = state.copy(sourceIndex = index + 1, currentSource = source)
             publish()
 
-            val links = runCatching { discover(source) }.getOrDefault(emptyList())
-            if (links.isEmpty()) {
+            val links = try {
+                discover(source)
+            } catch (e: FetchFailure) {
+                results += SourceResult(source, e.failure, 0, 0)
+                state = state.copy(unavailable = state.unavailable + 1)
+                publish()
+                continue
+            } catch (e: Exception) {
+                // Unknown failure: treat as unexpected shape so it backs off but keeps a chance.
+                results += SourceResult(source, Failure.UNEXPECTED_SHAPE, 0, 0)
                 state = state.copy(unavailable = state.unavailable + 1)
                 publish()
                 continue
             }
-            seen += links.size
 
-            // Known posts are still revisited (cheap, idempotent) so a series can later gain a
-            // cover or description; the set is only used to report how much was genuinely new.
+            if (links.isEmpty()) {
+                // Reached the page, no links today. A success with nothing new.
+                results += SourceResult(source, Failure.EMPTY, 0, 0)
+                publish()
+                continue
+            }
+
             val known = store.checkedPosts(source)
+            var perSourceAdded = 0
+            var failuresInARow = 0
+            var worstFailure = Failure.NONE
+            var postsRead = 0
+            var retryHint: Long? = null
 
             for (link in links.take(options.maxPostsPerSource)) {
-                if (System.currentTimeMillis() - started > options.budgetMs) break
-                if (failures >= MAX_FAILURES_PER_SOURCE) break
+                if (clock.now() - started > options.budgetMs) break
+                if (failuresInARow >= MAX_CONSECUTIVE_FAILURES) break
                 if (state.added >= MAX_ADDED_PER_RUN) break
-                // Revisiting a known post is what lets a series later gain a cover or a
-                // description once the source exposes one; it is cheap because addChapter
-                // is idempotent on (source, post).
+                if (Thread.currentThread().isInterrupted) break
+
                 val wasKnown = known.contains(link)
 
-                val info = runCatching { meta(link) }.getOrNull()
-                inspected++
-                if (info == null) {
-                    failures++
-                    // Still mark it: a repeatedly failing post must not be re-fetched forever.
-                    store.markChecked(source, link)
+                val info = try {
+                    meta(link)
+                } catch (e: FetchFailure) {
+                    failuresInARow++
+                    worstFailure = escalate(worstFailure, e.failure)
+                    // "Inspected" counts attempts that reached the network, including refusals,
+                    // so a rate-limited run honestly reports one attempt rather than zero.
+                    inspected++
                     state = state.copy(postsInspected = inspected)
                     publish()
+                    // A rate limit or block on one post means the whole source is in trouble.
+                    // Stop before touching the rest of the timeline.
+                    if (e.failure == Failure.RATE_LIMITED || e.failure == Failure.BLOCKED) break
+                    // Otherwise remember it so a dead post is not re-fetched every pass.
+                    store.markChecked(source, link)
+                    continue
+                } catch (e: Exception) {
+                    failuresInARow++
+                    worstFailure = escalate(worstFailure, Failure.UNEXPECTED_SHAPE)
+                    inspected++
+                    state = state.copy(postsInspected = inspected)
+                    publish()
+                    store.markChecked(source, link)
                     continue
                 }
 
-                val fromCaption = CatalogKeys.guess(info.description)
-                // Only an explicit "Title : number" caption creates a chapter. The Page's own
-                // title is used for metadata, never as a chapter heading.
-                val seriesTitle = fromCaption?.first
-                val number = fromCaption?.second
+                failuresInARow = 0
+                postsRead++
+                inspected++
 
-                if (seriesTitle != null && number != null) {
+                val fromCaption = CatalogKeys.guess(info.description)
+                if (fromCaption != null) {
+                    val (seriesTitle, number) = fromCaption
                     if (store.addChapter(seriesTitle, number, source, link, guessed = true)) {
                         state = state.copy(added = state.added + 1)
+                        perSourceAdded++
                         touched += CatalogKeys.title(seriesTitle)
                     }
+                    val cover = info.image?.takeIf { CatalogKeys.isCover(it) }
+                    if (cover != null) store.enrichSeries(CatalogKeys.title(seriesTitle), null, cover)
                 }
 
-                val cover = info.image.takeIf { CatalogKeys.isCover(it) }
-                // A post's own description is a chapter caption, not a series synopsis, so only
-                // use it when there is nothing better. The Page pass below fills real synopses.
-                if (seriesTitle != null && cover != null) {
-                    store.enrichSeries(CatalogKeys.title(seriesTitle), null, cover)
-                }
                 store.markChecked(source, link)
                 state = state.copy(
                     postsInspected = inspected,
                     seriesTouched = touched.size,
-                    postsSeen = seen)
+                    postsSeen = state.postsSeen + links.size)
                 publish()
                 if (!wasKnown) newPosts++
-                if (Thread.currentThread().isInterrupted) break
+            }
+
+            // A rate limit or block anywhere in the timeline marks the source, even if a post
+            // or two got through first, because the next pass will be refused too. Otherwise the
+            // source is fine as soon as one post was readable.
+            val hardStop = worstFailure == Failure.RATE_LIMITED || worstFailure == Failure.BLOCKED
+            val sourceFailure = when {
+                hardStop -> worstFailure
+                postsRead > 0 -> Failure.NONE
+                worstFailure != Failure.NONE -> worstFailure
+                else -> Failure.NONE
+            }
+            results += SourceResult(source, sourceFailure, links.size, perSourceAdded, retryHint)
+            if (sourceFailure != Failure.NONE) {
+                state = state.copy(unavailable = state.unavailable + 1)
+                publish()
+            }
+
+            // One cheap metadata pass per source, so a Page contributes a real synopsis and cover
+            // even when none of its captions carry one.
+            if (clock.now() - started <= options.budgetMs) {
+                try {
+                    val info = PostInspector.sourceMeta(source)
+                    info.title?.let { CatalogKeys.display(it) }?.let { title ->
+                        val key = CatalogKeys.title(title)
+                        val cover = info.image?.takeIf { CatalogKeys.isCover(it) }
+                        store.enrichSeries(key, info.description, cover)
+                        touched += key
+                    }
+                } catch (_: Exception) {
+                    // Metadata is a bonus; never fail a scan over it.
+                }
             }
         }
 
-        // One cheap metadata pass per source. This is what gives a Page's series a real
-        // description and cover even when none of its individual captions carry one.
-        for (source in selected) {
-            if (System.currentTimeMillis() - started > options.budgetMs) break
-            val info = runCatching { PostInspector.sourceMeta(source) }.getOrNull() ?: continue
-            val title = info.title?.let { CatalogKeys.display(it) } ?: continue
-            val key = CatalogKeys.title(title)
-            val cover = info.image?.takeIf { CatalogKeys.isCover(it) }
-            store.enrichSeries(key, info.description, cover)
-            touched += key
-        }
-
-        state = state.copy(running = false, finished = true, cancelled = isCancelled())
+        state = state.copy(
+            running = false,
+            finished = true,
+            cancelled = Thread.currentThread().isInterrupted)
         publish()
         return ScanReport(
-            sources = selected.size, postsSeen = newPosts, postsInspected = inspected,
-            added = state.added, series = touched.size, unavailable = state.unavailable,
-            cancelled = state.cancelled)
+            sources = selected.size,
+            postsSeen = newPosts,
+            postsInspected = inspected,
+            added = state.added,
+            series = touched.size,
+            unavailable = state.unavailable,
+            cancelled = state.cancelled,
+            results = results)
     }
 
-    private fun isCancelled(): Boolean = Thread.currentThread().isInterrupted
-
-    /** Wraps one network step in the shared time budget and cooperative cancellation. */
-    suspend fun <T> guarded(block: () -> T): T = withTimeout(PostInspector.REQUEST_BUDGET_MS) {
-        currentCoroutineContext().ensureActive()
-        block()
+    private fun escalate(current: Failure, next: Failure): Failure = when {
+        current == Failure.BLOCKED || next == Failure.BLOCKED -> Failure.BLOCKED
+        current == Failure.RATE_LIMITED || next == Failure.RATE_LIMITED -> Failure.RATE_LIMITED
+        current == Failure.LOGIN_WALL || next == Failure.LOGIN_WALL -> Failure.LOGIN_WALL
+        current == Failure.NETWORK || next == Failure.NETWORK -> Failure.NETWORK
+        current == Failure.UNEXPECTED_SHAPE || next == Failure.UNEXPECTED_SHAPE -> Failure.UNEXPECTED_SHAPE
+        else -> Failure.NONE
     }
 }

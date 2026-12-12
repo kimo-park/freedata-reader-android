@@ -48,7 +48,6 @@ fun SeriesScreen(
     onBack: () -> Unit,
     onOpenChapter: (Chapter) -> Unit,
     onFetchChapter: (Chapter) -> Unit,
-    onPull: () -> Unit,
     onToggleRead: (Chapter, Boolean) -> Unit,
     onRemoveChapter: (Chapter) -> Unit,
     onRemoveSeries: () -> Unit,
@@ -75,9 +74,6 @@ fun SeriesScreen(
                         Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.more))
                     }
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.pull_new_chapters)) },
-                            onClick = { menu = false; onPull() })
                         DropdownMenuItem(
                             text = { Text(stringResource(R.string.rename_series)) },
                             onClick = { menu = false; newName = detail.series.title; renaming = true })
@@ -122,6 +118,11 @@ fun SeriesScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.padding(top = 16.dp))
                     }
+                    Text(
+                        stringResource(R.string.series_auto_updating),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 12.dp))
                     Row(
                         Modifier.padding(top = 16.dp).fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {

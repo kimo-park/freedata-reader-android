@@ -10,7 +10,16 @@ import java.net.URLEncoder
 /** Logged-out public post preview. This does not enumerate or import chapter pages. */
 data class PostPreview(val title: String?, val description: String?, val hasFacebookImage: Boolean)
 
-data class HtmlPage(val html: String, val finalUrl: String)
+data class HtmlPage(val html: String, val finalUrl: String, val retryAfterMs: Long? = null)
+
+/** A fetch that failed for a reason we can classify. Carries the wall we hit. */
+class FetchFailure(val failure: Failure, message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/** A page we reached, but that clearly needs a login (private group, age gate, consent wall). */
+class LoginWall(message: String) : Exception(message)
+
+/** A response that parsed as HTML but not as anything we recognise (Facebook changed shape). */
+class UnexpectedShape(message: String) : Exception(message)
 
 object PostInspector {
     private const val MAX_HTML = 2 * 1024 * 1024
@@ -166,10 +175,19 @@ object PostInspector {
     }
 
     fun fetchPage(raw: String): HtmlPage {
-        var current = URI(raw.trim()).normalize().toString()
+        val start = try {
+            URI(raw.trim()).normalize().toString()
+        } catch (e: Exception) {
+            throw FetchFailure(Failure.BLOCKED, "Malformed URL", e)
+        }
+        var current = start
         repeat(MAX_REDIRECTS + 1) { hop ->
-            require(allowedUrl(current)) { "Disallowed destination" }
-            val conn = URI(current).toURL().openConnection() as HttpURLConnection
+            if (!allowedUrl(current)) throw FetchFailure(Failure.BLOCKED, "Disallowed destination")
+            val conn = try {
+                URI(current).toURL().openConnection() as HttpURLConnection
+            } catch (e: Exception) {
+                throw FetchFailure(Failure.NETWORK, "Cannot open connection", e)
+            }
             try {
                 conn.instanceFollowRedirects = false
                 conn.connectTimeout = 12000
@@ -180,11 +198,23 @@ object PostInspector {
                 conn.setRequestProperty("Connection", "close")
                 val status = conn.responseCode
                 if (status in 300..399) {
-                    require(hop < MAX_REDIRECTS) { "Too many redirects" }
-                    val location = conn.getHeaderField("Location") ?: error("Missing redirect")
-                    current = URI(current).resolve(location).normalize().toString()
+                    if (hop >= MAX_REDIRECTS) throw FetchFailure(Failure.NETWORK, "Too many redirects")
+                    val location = conn.getHeaderField("Location")
+                        ?: throw FetchFailure(Failure.NETWORK, "Missing redirect")
+                    val next = URI(current).resolve(location).normalize().toString()
+                    // A redirect into the login flow is a wall, not a navigation.
+                    if (isLoginUrl(next)) throw FetchFailure(Failure.LOGIN_WALL, "Redirected to login")
+                    current = next
+                } else if (status == 429) {
+                    throw FetchFailure(Failure.RATE_LIMITED, "Rate limited", null)
+                } else if (status == 403 || status == 451) {
+                    throw FetchFailure(Failure.BLOCKED, "Blocked ($status)")
+                } else if (status == 404 || status == 410) {
+                    throw FetchFailure(Failure.EMPTY, "Post removed ($status)")
+                } else if (status >= 500) {
+                    throw FetchFailure(Failure.NETWORK, "Server error ($status)")
                 } else {
-                    check(status == 200) { "Post unavailable" }
+                    check(status == 200) { "Post unavailable ($status)" }
                     check(conn.contentType?.lowercase(java.util.Locale.ROOT)?.startsWith("text/html") == true) { "Not HTML" }
                     val bytes = conn.inputStream.use { input ->
                         val out = java.io.ByteArrayOutputStream()
@@ -198,11 +228,33 @@ object PostInspector {
                         }
                         out.toByteArray()
                     }
-                    return HtmlPage(bytes.toString(Charsets.UTF_8), current)
+                    val retryAfter = conn.getHeaderField("Retry-After")?.trim()?.toLongOrNull()?.times(1000)
+                    return HtmlPage(bytes.toString(Charsets.UTF_8), current, retryAfter)
                 }
+            } catch (e: FetchFailure) {
+                throw e
+            } catch (e: java.io.IOException) {
+                // Timeouts, DNS, reset connections: transient by definition.
+                throw FetchFailure(Failure.NETWORK, e.message ?: "Network error", e)
             } finally { conn.disconnect() }
         }
-        error("Too many redirects")
+        throw FetchFailure(Failure.NETWORK, "Too many redirects")
+    }
+
+    /** True when a URL is part of Facebook's login/consent flow. */
+    fun isLoginUrl(url: String): Boolean {
+        val u = url.lowercase(java.util.Locale.ROOT)
+        return u.contains("/login") || u.contains("checkpoint") || u.contains("/consent") ||
+            u.contains("cookies_not_supported") || u.contains("login.php") || u.contains("/recover")
+    }
+
+    /** True when a fetched page is really a gate rather than content. */
+    fun looksLikeLoginWall(html: String): Boolean {
+        if (html.length > 400_000) return false
+        val h = html.lowercase(java.util.Locale.ROOT)
+        return h.contains("you must log in") || h.contains("log in to continue") ||
+            h.contains("content isn't available") || h.contains("requires you to log in") ||
+            (h.contains("id=\"login_form\"") && h.length < 120_000)
     }
 
     /** Mobile UA keeps the logged-out HTML light and avoids the desktop login interstitial. */

@@ -8,27 +8,27 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,16 +41,20 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 
-/** Library home: every series with its cover, description and progress, Mihon-style. */
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * The whole visible app. A grid of series with covers, unread badges and progress.
+ *
+ * There is no scan button, no URL field and no refresh action: the library fills itself. The only
+ * controls are ways to look at what is already there.
+ */
 @Composable
 fun LibraryScreen(
     series: List<Series>,
     onOpen: (Series) -> Unit,
-    onDiscover: () -> Unit,
     onSettings: () -> Unit,
-    scanning: Boolean,
-    scanState: ScanState,
+    lastSyncAt: Long,
+    coolingSources: Int,
+    loading: Boolean,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var grid by rememberSaveable { mutableStateOf(true) }
@@ -66,8 +70,6 @@ fun LibraryScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        if (scanning) ScanBanner(scanState)
-
         OutlinedTextField(
             value = query,
             onValueChange = { query = it.take(80) },
@@ -82,7 +84,7 @@ fun LibraryScreen(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = {}),
             shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp))
 
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -93,7 +95,7 @@ fun LibraryScreen(
                 onClick = { unreadOnly = !unreadOnly },
                 label = { Text(stringResource(if (unreadOnly) R.string.filter_unread else R.string.filter_all)) })
             Text(
-                stringResource(R.string.series_total, filtered.size),
+                if (filtered.isEmpty()) "" else stringResource(R.string.series_total, filtered.size),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f))
@@ -106,22 +108,26 @@ fun LibraryScreen(
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.discover)) },
-                        onClick = { menu = false; onDiscover() })
-                    DropdownMenuItem(
                         text = { Text(stringResource(R.string.settings)) },
                         onClick = { menu = false; onSettings() })
                 }
             }
         }
 
-        if (filtered.isEmpty()) {
-            EmptyLibrary(hasAny = series.isNotEmpty(), onDiscover = onDiscover)
-        } else if (grid) {
-            LazyVerticalGrid(
+        when {
+            loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator()
+            }
+            filtered.isEmpty() -> EmptyLibrary(
+                hasAny = series.isNotEmpty(),
+                unreadOnly = unreadOnly,
+                lastSyncAt = lastSyncAt,
+                coolingSources = coolingSources,
+                onShowAll = { unreadOnly = false })
+            grid -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 108.dp),
                 state = rememberLazyGridState(),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.fillMaxSize()) {
@@ -129,9 +135,8 @@ fun LibraryScreen(
                     SeriesGridCard(item) { onOpen(item) }
                 }
             }
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(bottom = 24.dp),
+            else -> LazyColumn(
+                contentPadding = PaddingValues(bottom = 32.dp),
                 modifier = Modifier.fillMaxSize()) {
                 items(filtered, key = { it.id }) { item ->
                     SeriesRow(item) { onOpen(item) }
@@ -141,44 +146,55 @@ fun LibraryScreen(
     }
 }
 
+/**
+ * The empty state is the one place the invisible engine has to explain itself, because "nothing
+ * yet" and "broken" look identical to a user. It states what the app is doing right now.
+ */
 @Composable
-private fun EmptyLibrary(hasAny: Boolean, onDiscover: () -> Unit) {
+private fun EmptyLibrary(
+    hasAny: Boolean,
+    unreadOnly: Boolean,
+    lastSyncAt: Long,
+    coolingSources: Int,
+    onShowAll: () -> Unit,
+) {
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally) {
+        if (unreadOnly && hasAny) {
+            Text(stringResource(R.string.empty_filtered), style = MaterialTheme.typography.titleMedium)
+            Text(
+                stringResource(R.string.empty_filtered_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp, bottom = 16.dp))
+            TextButton(onClick = onShowAll) { Text(stringResource(R.string.filter_all)) }
+            return
+        }
+        CircularProgressIndicator(Modifier.padding(bottom = 20.dp))
         Text(
-            stringResource(if (hasAny) R.string.empty_filtered else R.string.empty_library),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            stringResource(R.string.empty_library_working),
+            style = MaterialTheme.typography.titleMedium)
         Text(
-            stringResource(if (hasAny) R.string.empty_filtered_hint else R.string.empty_library_hint),
+            when {
+                coolingSources > 0 -> stringResource(R.string.empty_library_cooling, coolingSources)
+                lastSyncAt > 0L -> stringResource(R.string.empty_library_last, relativeTime(lastSyncAt))
+                else -> stringResource(R.string.empty_library_first)
+            },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 6.dp, bottom = 20.dp))
-        androidx.compose.material3.Button(onClick = onDiscover) { Text(stringResource(R.string.discover)) }
+            modifier = Modifier.padding(top = 8.dp))
     }
 }
 
-/** Live progress for an automatic scan, shown above the grid while it runs. */
-@Composable
-fun ScanBanner(state: ScanState) {
-    androidx.compose.material3.Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-            Text(
-                stringResource(
-                    R.string.scan_progress,
-                    state.sourceIndex, state.sourceTotal, state.added),
-                style = MaterialTheme.typography.labelMedium)
-            Text(
-                state.currentSource?.substringAfter("facebook.com/") ?: "",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1)
-            androidx.compose.material3.LinearProgressIndicator(
-                modifier = Modifier.padding(top = 6.dp).fillMaxWidth())
-        }
+/** Coarse "x ago" without pulling in a date library. */
+fun relativeTime(then: Long, now: Long = System.currentTimeMillis()): String {
+    val minutes = ((now - then) / 60_000L).coerceAtLeast(0)
+    return when {
+        minutes < 1 -> "just now"
+        minutes < 60 -> "$minutes min ago"
+        minutes < 60 * 24 -> "${minutes / 60} h ago"
+        else -> "${minutes / (60 * 24)} d ago"
     }
 }

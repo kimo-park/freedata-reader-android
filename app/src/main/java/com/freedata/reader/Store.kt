@@ -17,9 +17,11 @@ import java.io.File
  *  4 source_checks
  *  5 catalog_versions.guessed
  *  6 catalog_versions.partial + last_page
- *  7 series table, chapters keyed to a series, read/added_at/last_read columns
+  7 series table, chapters keyed to a series, read/added_at/last_read columns
+ *  8 source_checks.checked_at
+ *  9 source_health (per-source retry state)
  */
-class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 8) {
+class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 9) {
 
     companion object {
         /** How long an inspected post is considered "already seen". */
@@ -32,12 +34,14 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 8) 
         db.execSQL("CREATE TABLE source_checks (source TEXT NOT NULL, post TEXT NOT NULL, checked_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(source, post))")
         createSeries(db)
         createCatalog(db)
+        createHealth(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) db.execSQL("CREATE TABLE sources (url TEXT PRIMARY KEY NOT NULL)")
         if (oldVersion < 4) db.execSQL("CREATE TABLE source_checks (source TEXT NOT NULL, post TEXT NOT NULL, checked_at INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(source, post))")
         if (oldVersion in 4 until 8) db.execSQL("ALTER TABLE source_checks ADD COLUMN checked_at INTEGER NOT NULL DEFAULT 0")
+        if (oldVersion < 9) createHealth(db)
         if (oldVersion < 3) {
             createCatalog(db)
         } else if (oldVersion < 7) {
@@ -95,6 +99,7 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 8) 
         db.execSQL("DROP TABLE IF EXISTS catalog_pages")
         db.execSQL("DROP TABLE IF EXISTS catalog_versions")
         db.execSQL("DROP TABLE IF EXISTS series")
+        db.execSQL("DROP TABLE IF EXISTS source_health")
         db.execSQL("DROP TABLE IF EXISTS source_checks")
         db.execSQL("DROP TABLE IF EXISTS sources")
         db.execSQL("DROP TABLE IF EXISTS pages")
@@ -128,6 +133,7 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 8) 
 
     fun removeSource(url: String) {
         writableDatabase.delete("source_checks", "source=?", arrayOf(url))
+        writableDatabase.delete("source_health", "source=?", arrayOf(url))
         writableDatabase.delete("sources", "url=?", arrayOf(url))
     }
 
@@ -156,6 +162,38 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 8) 
     }
 
     fun resetChecks(source: String) { writableDatabase.delete("source_checks", "source=?", arrayOf(source)) }
+
+    // ---------------------------------------------------------------- source health
+
+    fun health(): Map<String, SourceHealth> = readableDatabase.rawQuery(
+        "SELECT source, failures, successes, last_attempt_at, last_success_at, next_eligible_at, last_failure, cooldown_until FROM source_health",
+        null).use { c ->
+        buildMap {
+            while (c.moveToNext()) {
+                val source = c.getString(0)
+                put(source, SourceHealth(
+                    source = source,
+                    failures = c.getInt(1),
+                    successes = c.getInt(2),
+                    lastAttemptAt = c.getLong(3),
+                    lastSuccessAt = c.getLong(4),
+                    nextEligibleAt = c.getLong(5),
+                    lastFailure = runCatching { Failure.valueOf(c.getString(6)) }.getOrDefault(Failure.NONE),
+                    cooldownUntil = c.getLong(7)))
+            }
+        }
+    }
+
+    fun saveHealth(health: SourceHealth) {
+        writableDatabase.execSQL(
+            "INSERT INTO source_health(source, failures, successes, last_attempt_at, last_success_at, next_eligible_at, last_failure, cooldown_until) " +
+                "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(source) DO UPDATE SET " +
+                "failures=excluded.failures, successes=excluded.successes, last_attempt_at=excluded.last_attempt_at, " +
+                "last_success_at=excluded.last_success_at, next_eligible_at=excluded.next_eligible_at, " +
+                "last_failure=excluded.last_failure, cooldown_until=excluded.cooldown_until",
+            arrayOf<Any>(health.source, health.failures, health.successes, health.lastAttemptAt,
+                health.lastSuccessAt, health.nextEligibleAt, health.lastFailure.name, health.cooldownUntil))
+    }
 
     // ---------------------------------------------------------------- series
 

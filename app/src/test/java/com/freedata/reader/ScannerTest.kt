@@ -101,18 +101,33 @@ class ScannerTest {
         assertEquals("the failure was already recorded", 0, second.postsInspected)
     }
 
-    @Test fun chaptersWithoutACaptionAreStillDiscoveredOnceThePageHasMetadata() {
+    /**
+     * A Page's own title must never be mistaken for a chapter heading. The page-level metadata
+     * pass may still create the series row (so a cover exists), but it must not invent chapters.
+     */
+    @Test fun aPageTitleNeverBecomesAChapter() {
         val discover: (String) -> List<String> = { listOf("$pageA/posts/1") }
-        val meta: (String) -> PostInspector.Meta = { link ->
-            // The Page root returns a usable title; individual posts carry no caption at all.
-            if (link == pageA) meta("Alpha Page", "A long running series about cards.")
-            else meta("Alpha Page", "no chapter here")
-        }
+        val meta: (String) -> PostInspector.Meta = { meta("Alpha Page", "no chapter caption here") }
         Scanner.run(store, listOf(pageA), discover = discover, meta = meta)
-        val series = store.series().singleOrNull()
-        // Only the Page row is created by enrichment, and it exists with a description.
-        if (series != null) assertEquals("A long running series about cards.", series.description)
-        assertTrue("no fabricated chapter", store.series().all { it.chapterCount == 0 })
+        assertTrue("no fabricated chapters", store.series().all { it.chapterCount == 0 })
+    }
+
+    /** One rate-limited post means the whole source is in trouble and should be abandoned. */
+    @Test fun aRateLimitedPostStopsTheSourceInsteadOfHammeringIt() {
+        var inspected = 0
+        val discover: (String) -> List<String> = { (1..10).map { "$pageA/posts/$it" } }
+        val meta: (String) -> PostInspector.Meta = { inspected++; throw FetchFailure(Failure.RATE_LIMITED, "429") }
+        val report = Scanner.run(store, listOf(pageA), discover = discover, meta = meta)
+        assertEquals("must stop after the first refusal", 1, inspected)
+        assertEquals(Failure.RATE_LIMITED, report.results.single().failure)
+    }
+
+    @Test fun aBlockedSourceIsReportedAsSuch() {
+        val report = Scanner.run(store, listOf(pageA),
+            discover = { throw FetchFailure(Failure.BLOCKED, "403") },
+            meta = { error("not reached") })
+        assertEquals(Failure.BLOCKED, report.results.single().failure)
+        assertEquals(1, report.unavailable)
     }
 
     @Test fun scanStopsAtTheConfiguredSourceAndPostCaps() {

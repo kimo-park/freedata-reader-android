@@ -1,6 +1,9 @@
 package com.freedata.reader
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -9,6 +12,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
@@ -55,16 +59,34 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun ReaderRoot(vm: ReaderViewModel, shared: String?, onSharedConsumed: () -> Unit) {
+    val activity = LocalContext.current as ComponentActivity
+
+    // Android 13+ requires runtime notification permission. The engine shows an ongoing
+    // "looking for new chapters" notification, so ask once and start the service afterwards.
+    val notifications = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()) {
+        if (vm.state.value.syncEnabled) SyncService.start(activity)
+    }
+    LaunchedEffect(Unit) {
+        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        when {
+            needsPermission ->
+                notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+            vm.state.value.syncEnabled -> SyncService.start(activity)
+        }
+    }
+
     val state by vm.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
-    val activity = LocalContext.current as ComponentActivity
 
     // A shared Facebook link is treated as a source to add, not as a one-off post to inspect.
     LaunchedEffect(shared) {
         if (shared != null) {
             val ok = vm.addSource(shared)
             snackbar.showSnackbar(if (ok) "Source added" else "That link is not a public Facebook page")
-            vm.openDiscover()
+            vm.openSettings()
             onSharedConsumed()
         }
     }
@@ -73,7 +95,6 @@ private fun ReaderRoot(vm: ReaderViewModel, shared: String?, onSharedConsumed: (
         vm.events.collect { event ->
             when (event) {
                 is Event.Notice -> snackbar.showSnackbar(event.text)
-                is Event.OpenReader -> vm.openChapter(event.chapterId)
             }
         }
     }
@@ -105,10 +126,10 @@ private fun ReaderRoot(vm: ReaderViewModel, shared: String?, onSharedConsumed: (
             Screen.Library -> LibraryScreen(
                 series = state.series,
                 onOpen = { vm.openSeries(it.id) },
-                onDiscover = { vm.openDiscover() },
-                onSettings = { vm.openDiscover() },
-                scanning = state.scanning,
-                scanState = state.scan)
+                onSettings = { vm.openSettings() },
+                lastSyncAt = state.lastSyncAt,
+                coolingSources = state.coolingSources,
+                loading = state.loading)
 
             is Screen.SeriesDetail -> {
                 BackHandler { vm.back() }
@@ -121,7 +142,6 @@ private fun ReaderRoot(vm: ReaderViewModel, shared: String?, onSharedConsumed: (
                         onBack = { vm.back() },
                         onOpenChapter = { vm.openChapter(it.id) },
                         onFetchChapter = { vm.fetchChapter(it.id) },
-                        onPull = { vm.scan() },
                         onToggleRead = { chapter, read -> vm.toggleRead(chapter, read) },
                         onRemoveChapter = { vm.removeChapter(it.id) },
                         onRemoveSeries = { vm.removeSeries(detail.series.id) },
@@ -130,22 +150,19 @@ private fun ReaderRoot(vm: ReaderViewModel, shared: String?, onSharedConsumed: (
                 }
             }
 
-            Screen.Discover -> {
+            Screen.Settings -> {
                 BackHandler { vm.back() }
-                DiscoverScreen(
+                SettingsScreen(
                     sources = state.sources,
-                    scanning = state.scanning,
-                    scanState = state.scan,
-                    lastReport = state.lastReport,
-                    autoRefresh = state.autoRefresh,
-                    onAutoRefresh = { vm.setAutoRefresh(it) },
+                    syncEnabled = state.syncEnabled,
+                    intervalMinutes = state.intervalMinutes,
+                    lastSyncAt = state.lastSyncAt,
+                    coolingSources = state.coolingSources,
                     onBack = { vm.back() },
+                    onSyncEnabled = { vm.setSyncEnabled(it) },
+                    onInterval = { vm.setIntervalMinutes(it) },
                     onAddSource = { vm.addSource(it) },
-                    onRemoveSource = { vm.removeSource(it) },
-                    onScan = { vm.scan() },
-                    onResetChecks = { vm.resetChecks(it) },
-                    onSearch = { query -> vm.searchPages(query) },
-                    onAddSearched = { vm.addSource(it) })
+                    onRemoveSource = { vm.removeSource(it) })
             }
 
             is Screen.Reader -> {
