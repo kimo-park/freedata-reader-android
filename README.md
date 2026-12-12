@@ -1,6 +1,6 @@
 # FreeData Reader
 
-Experimental Android reader for people with restricted connectivity. The current development build can select local chapter images, reorder them, and read vertically or page by page. It includes an isolated, logged-out Facebook post preview experiment; that experiment does not discover all images or import chapters.
+Experimental Android reader for people with restricted connectivity. The current development build can select local chapter images, reorder them, and read vertically or page by page. It can save Facebook source URLs locally and includes an isolated, logged-out post preview experiment; the experiment does not discover all images or import chapters.
 
 ## Status
 
