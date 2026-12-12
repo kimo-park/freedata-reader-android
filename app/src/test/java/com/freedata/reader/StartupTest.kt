@@ -1,17 +1,21 @@
 package com.freedata.reader
 
 import androidx.core.content.FileProvider
-import org.junit.Assert.*
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
 class StartupTest {
+
     @Test fun applicationLaunches() {
         val app = RuntimeEnvironment.getApplication()
         app.getSharedPreferences("source_sync", 0).edit().putBoolean("enabled", false).commit()
@@ -20,6 +24,7 @@ class StartupTest {
         assertNotNull(controller.get())
         controller.pause().stop().destroy()
     }
+
     @Test fun providerConfigurationMeetsAndroidXSecurityRequirements() {
         val app = RuntimeEnvironment.getApplication()
         val info = app.packageManager.resolveContentProvider("com.freedata.reader.files", 0) ?: error("Provider missing")
@@ -28,4 +33,28 @@ class StartupTest {
         val provider = FileProvider()
         provider.attachInfo(app, info)
     }
+
+    /** A shared Facebook link must be accepted as a source rather than dropped silently. */
+    @Test fun sharedLinkIsRecognisedAsASource() {
+        val app = RuntimeEnvironment.getApplication()
+        app.deleteDatabase("reader.db")
+        Store(app).use { store ->
+            assertTrue(store.addSource("https://www.facebook.com/share/abc123"))
+            assertFalse(store.addSource("https://example.com/share/abc123"))
+        }
+    }
+
+    @Test fun everyScreenStringResolves() {
+        val app = RuntimeEnvironment.getApplication()
+        listOf(
+            R.string.empty_library, R.string.scan_progress, R.string.chapter_count,
+            R.string.continue_reading, R.string.reader_empty, R.string.discover,
+            R.string.auto_scan_info, R.string.remove_series_info, R.string.rights_note,
+        ).forEach { id ->
+            assertTrue("string $id is empty", app.getString(id).isNotBlank())
+        }
+    }
 }
+
+private inline fun <T : java.io.Closeable, R> T.use(block: (T) -> R): R =
+    try { block(this) } finally { close() }

@@ -1,0 +1,10 @@
+<resources>
+    <!-- Material 3 base theme. The Compose ReaderTheme supplies the real colours; this exists so
+         the window background matches before Compose draws and edge-to-edge is opt-in early. -->
+    <style name="Theme.Drifters" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

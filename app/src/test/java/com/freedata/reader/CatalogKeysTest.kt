@@ -1,11 +1,34 @@
 package com.freedata.reader
-import org.junit.Assert.*
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
+
 class CatalogKeysTest {
-    @Test fun titleNormalizationIsConservative() {
+
+    @Test fun titleNormalizationKeepsDistinctSeriesApart() {
         assertEquals(CatalogKeys.title("  Solo   LEVELING "), CatalogKeys.title("solo leveling"))
         assertNotEquals(CatalogKeys.title("Solo Leveling"), CatalogKeys.title("Solo Leveling Ragnarok"))
     }
+
+    /**
+     * The regression this file exists for: the same Arabic series typed by two publishers must
+     * land on one library row, or chapters never merge and the catalog silently forks.
+     */
+    @Test fun arabicVariantsFoldToTheSameSeriesKey() {
+        assertEquals(CatalogKeys.title("الفتى المشاغب"), CatalogKeys.title("الفتي المشاغب")) // alef maqsura
+        assertEquals(CatalogKeys.title("أحمد"), CatalogKeys.title("احمد"))                     // alef hamza
+        assertEquals(CatalogKeys.title("مجلـة"), CatalogKeys.title("مجلة"))                    // tatweel
+        assertEquals(CatalogKeys.title("قصةٌ"), CatalogKeys.title("قصه"))                      // haraka + ta marbuta
+        assertEquals(CatalogKeys.title("الفصل\u200F ١٢"), "الفصل 12")                          // bidi mark + digits
+    }
+
+    @Test fun foldingIsNotSoAggressiveThatDifferentSeriesCollide() {
+        assertNotEquals(CatalogKeys.title("قتال"), CatalogKeys.title("قتادة"))
+        assertNotEquals(CatalogKeys.title("Solo Leveling"), CatalogKeys.title("Solo Leveling Ragnarok"))
+    }
+
     @Test fun chapterNumbersAreCanonicalAndSupportArabicDigits() {
         assertEquals("2", CatalogKeys.chapter("٠٠٢.٠٠"))
         assertEquals("12.5", CatalogKeys.chapter("۱۲٫۵۰"))
@@ -13,11 +36,37 @@ class CatalogKeysTest {
         assertNull(CatalogKeys.chapter("2-3")); assertNull(CatalogKeys.chapter("-1"))
         assertNull(CatalogKeys.chapter("1.12345")); assertNull(CatalogKeys.chapter("NaN"))
     }
+
     @Test fun onlyClearCaptionShapesAreGuessed() {
         assertEquals("Divine Card Creator" to "2", CatalogKeys.guess("Divine Card Creator : 2"))
         assertEquals("عمل" to "12.5", CatalogKeys.guess("عمل：١٢٫٥"))
         assertEquals("Solo Leveling" to "60", CatalogKeys.guess("Solo Leveling - Chapter 60"))
         assertEquals("عمل عربي" to "12.5", CatalogKeys.guess("عمل عربي الفصل ١٢٫٥"))
-        assertNull(CatalogKeys.guess("Series chapter 2 is here")); assertNull(CatalogKeys.guess(null))
+        assertNull(CatalogKeys.guess(null))
+    }
+
+    /** Real captions carry a hashtag or a call to action after the number. */
+    @Test fun trailingHashtagOrCtaDoesNotHideTheChapter() {
+        assertEquals("Solo Leveling" to "60", CatalogKeys.guess("Solo Leveling - Chapter 60\n#manhwa"))
+        assertEquals("Solo Leveling" to "60", CatalogKeys.guess("Solo Leveling : 60\n\nLike & share the page"))
+        assertEquals("عمل عربي" to "12", CatalogKeys.guess("عمل عربي : ١٢ #مانهوا"))
+    }
+
+    @Test fun proseIsNeverTreatedAsAChapterHeading() {
+        assertNull(CatalogKeys.guess("Series chapter 2 is here"))
+        assertNull(CatalogKeys.guess("We will post chapter 3 tomorrow, stay tuned everyone"))
+        assertNull(CatalogKeys.guess("::"))
+    }
+
+    @Test fun displayFormIsBoundedAndRejectsBlank() {
+        assertEquals("Solo Leveling", CatalogKeys.display("  Solo   Leveling "))
+        assertNull(CatalogKeys.display("   "))
+        assertNull(CatalogKeys.display("x".repeat(121)))
+    }
+
+    @Test fun coversMustComeFromTheImageCdn() {
+        assertEquals(true, CatalogKeys.isCover("https://scontent.xx.fbcdn.net/a.jpg"))
+        assertEquals(false, CatalogKeys.isCover("https://evil.example/a.jpg"))
+        assertEquals(false, CatalogKeys.isCover(null))
     }
 }
