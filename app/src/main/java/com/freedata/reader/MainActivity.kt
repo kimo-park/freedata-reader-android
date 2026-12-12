@@ -8,6 +8,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -35,6 +37,7 @@ class MainActivity : ComponentActivity() {
     @Composable private fun ReaderApp(store: ChapterStore) {
         var selectedTab by remember { mutableIntStateOf(0) }
         var pages by remember { mutableStateOf(store.load()) }
+        var sources by remember { mutableStateOf(store.loadSources()) }
         var paged by remember { mutableStateOf(false) }
         var address by remember { mutableStateOf("") }
         var preview by remember { mutableStateOf<PostPreview?>(null) }
@@ -98,10 +101,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else {
-                Column(Modifier.padding(padding).padding(16.dp).fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(stringResource(R.string.source_title), style = MaterialTheme.typography.titleLarge)
                     Text(stringResource(R.string.source_info))
                     OutlinedTextField(value = address, onValueChange = { address = it; preview = null; failed = false }, label = { Text(stringResource(R.string.source_hint)) }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(enabled = !busy && address.length <= 2048 && PostInspector.allowedUrl(address.trim()) && sources.size < 100, onClick = {
+                        store.addSource(address.trim()); sources = store.loadSources()
+                    }) { Text(stringResource(R.string.save_source)) }
                     Button(enabled = !busy, onClick = {
                         busy = true; failed = false; preview = null
                         val requested = address
@@ -111,12 +118,22 @@ class MainActivity : ComponentActivity() {
                             busy = false
                         }
                     }) { Text(stringResource(if (busy) R.string.checking else R.string.check)) }
+                    }
                     if (failed) Text(stringResource(R.string.failed), color = MaterialTheme.colorScheme.error)
                     preview?.let { info ->
                         info.title?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
                         info.description?.let { Text(it) }
                         Text(stringResource(if (info.hasFacebookImage) R.string.image_found else R.string.no_image))
                         Text(stringResource(R.string.incomplete))
+                    }
+                    if (sources.isNotEmpty()) {
+                        Text(stringResource(R.string.saved_sources), style = MaterialTheme.typography.titleMedium)
+                        sources.forEach { saved ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                TextButton(onClick = { address = saved; preview = null; failed = false }, modifier = Modifier.weight(1f)) { Text(saved, maxLines = 2) }
+                                TextButton(onClick = { store.removeSource(saved); sources = store.loadSources() }) { Text(stringResource(R.string.remove)) }
+                            }
+                        }
                     }
                     Text(stringResource(R.string.cost_warning), style = MaterialTheme.typography.bodySmall)
                 }

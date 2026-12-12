@@ -21,4 +21,6 @@
     <string name="image_found">عُثر على رابط صورة معاينة</string>
     <string name="no_image">لم يُعثر على صورة معاينة</string>
     <string name="local_only">تبقى ملفات الصور المحفوظة على جهازك.</string>
+    <string name="save_source">حفظ المصدر</string>
+    <string name="saved_sources">المصادر المحفوظة</string>
 </resources>
