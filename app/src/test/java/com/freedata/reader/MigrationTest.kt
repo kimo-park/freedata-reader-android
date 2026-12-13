@@ -101,6 +101,7 @@ class MigrationTest {
         db.execSQL("INSERT INTO catalog_versions(series_id,number,source,post,read) VALUES(1,'5'," +
             "'https://www.facebook.com/b','https://www.facebook.com/b/posts/9',0)")
         db.execSQL("INSERT INTO catalog_versions(series_id,number,source,post,read) VALUES(1,'6','','',0)")
+        db.execSQL("INSERT INTO catalog_versions(series_id,number,source,post,read) VALUES(1,'6','invalid','also-invalid',0)")
         db.execSQL("INSERT INTO catalog_pages VALUES (1,0,'content://one')")
         db.execSQL("INSERT INTO catalog_pages VALUES (2,0,'content://two-a')")
         db.execSQL("INSERT INTO catalog_pages VALUES (2,1,'content://two-b')")
@@ -112,14 +113,14 @@ class MigrationTest {
     @Test fun v9GainsChapterIdentityAndKeepsReading() {
         v9().close()
         Store(app).use { store ->
-            // One chapter from page A (with its read flag carried over), one from page B, one
-            // untouchable row with no parseable source.
+            // One chapter from page A (with its read flag carried over), one from page B, and
+            // untouchable rows with no parseable source.
             val detail = store.seriesDetail(store.series().first().id)!!
-            assertEquals("same page folded, other page kept, unknown key kept", 3, detail.chapters.size)
+            assertEquals("same page folded, other page kept, unknown keys kept", 4, detail.chapters.size)
             val five = detail.chapters.filter { it.number == "5" }
             assertEquals(2, five.size)
             assertTrue("the folded copy carried its read flag", five.any { it.source.endsWith("/a") && it.read })
-            assertEquals("the row with no parseable source survived", 1, detail.chapters.count { it.number == "6" })
+            assertEquals("rows with no parseable source survived", 2, detail.chapters.count { it.number == "6" })
             // The page that had two images must still have them after folding.
             val kept = store.seriesDetail(store.series().first().id)!!.chapters.first { it.source.endsWith("/a") }
             assertEquals(2, store.pages(kept.id).size)
@@ -192,6 +193,7 @@ class MigrationTest {
         for (version in 3..6) {
             legacy(version).close()
             Store(app).use { store ->
+                store.writableDatabase
                 val db = SQLiteDatabase.openDatabase(app.getDatabasePath("reader.db").path, null, SQLiteDatabase.OPEN_READONLY)
                 val orphans = db.rawQuery("SELECT count(*) FROM catalog_versions WHERE series_id=0", null).use {
                     it.moveToFirst(); it.getInt(0)
@@ -219,5 +221,5 @@ class MigrationTest {
     }
 }
 
-private inline fun <T : java.io.Closeable, R> T.use(block: (T) -> R): R =
+private inline fun <T : android.database.sqlite.SQLiteOpenHelper, R> T.use(block: (T) -> R): R =
     try { block(this) } finally { close() }

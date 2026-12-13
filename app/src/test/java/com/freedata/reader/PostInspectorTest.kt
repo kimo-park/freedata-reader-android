@@ -37,4 +37,52 @@ class PostInspectorTest {
         val image = "https://scontent.fbcdn.net/image?signature=" + "a".repeat(800)
         assertTrue(PostInspector.parse("<meta property='og:image' content='$image'>").hasFacebookImage)
     }
+
+    @Test fun shareLinksAreOpaqueSourcesNotPagesNamedShare() {
+        val source = "https://www.facebook.com/share/1DL8TpGPcb/"
+        assertEquals(listOf(source), PostInspector.timelineCandidates(source))
+    }
+
+    @Test fun discoveryParsesRelativeLinksAgainstTheFinalRedirectUrl() {
+        val source = "https://www.facebook.com/share/1DL8TpGPcb/"
+        val finalUrl = "https://www.facebook.com/publisher"
+        val links = PostInspector.discover(source) { requested ->
+            assertEquals(source, requested)
+            HtmlPage("<a href='/publisher/posts/123'>Chapter</a>", finalUrl)
+        }
+        assertEquals(listOf("https://www.facebook.com/publisher/posts/123"), links)
+    }
+
+    @Test fun discoveryDoesNotHideLoginFailureAsAnEmptyPage() {
+        val source = "https://www.facebook.com/share/1DL8TpGPcb/"
+        try {
+            PostInspector.discover(source) {
+                throw FetchFailure(Failure.LOGIN_WALL, "login required")
+            }
+            fail("the login failure must reach the scanner")
+        } catch (e: FetchFailure) {
+            assertEquals(Failure.LOGIN_WALL, e.failure)
+        }
+    }
+
+    @Test fun discoveryAllowsASuccessfulPageWithNoPostLinks() {
+        val source = "https://www.facebook.com/share/1DL8TpGPcb/"
+        val links = PostInspector.discover(source) { HtmlPage("<html/>", source) }
+        assertTrue(links.isEmpty())
+    }
+
+    @Test fun timelineKeepsTheSourceHostAndUnderstandsPeopleUrls() {
+        val source = "https://web.facebook.com/people/Mayarshop"
+        assertEquals(
+            listOf(
+                "https://web.facebook.com/Mayarshop/posts",
+                "https://web.facebook.com/Mayarshop",
+                source),
+            PostInspector.timelineCandidates(source))
+    }
+
+    @Test fun readsCaptionsFromStandardDescriptionMetadata() {
+        val result = PostInspector.meta("<meta name='description' content='Solo Leveling : 60'>")
+        assertEquals("Solo Leveling : 60", result.description)
+    }
 }

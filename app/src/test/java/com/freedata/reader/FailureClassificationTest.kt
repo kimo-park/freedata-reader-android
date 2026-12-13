@@ -48,6 +48,11 @@ class FailureClassificationTest {
         assertTrue(e.failure == Failure.RATE_LIMITED)
     }
 
+    @Test fun fetchFailureCarriesRetryHint() {
+        val e = FetchFailure(Failure.RATE_LIMITED, "429", retryAfterMs = 30_000L)
+        assertTrue(e.retryAfterMs == 30_000L)
+    }
+
     @Test fun htmlPageCarriesRetryHint() {
         assertTrue(HtmlPage("<html/>", "https://www.facebook.com/x").retryAfterMs == null)
         assertTrue(HtmlPage("<html/>", "https://www.facebook.com/x", 30_000L).retryAfterMs == 30_000L)

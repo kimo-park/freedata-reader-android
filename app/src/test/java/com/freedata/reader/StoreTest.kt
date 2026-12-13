@@ -128,7 +128,7 @@ class StoreTest {
     }
 
     @Test fun enrichementNeverOverwritesExistingMetadata() {
-        addChapter("Solo Leveling", "1", "https://www.facebook.com/x", "https://www.facebook.com/x/posts/1")
+        store.addChapter("Solo Leveling", "1", "https://www.facebook.com/x", "https://www.facebook.com/x/posts/1")
         val key = store.series().first().key
         store.enrichSeries(key, "first description", "https://scontent.fbcdn.net/a.jpg")
         assertEquals("first description", store.series().first().description)
@@ -137,8 +137,8 @@ class StoreTest {
     }
 
     @Test fun renamedSeriesThatCollidesWithAnotherIsRejected() {
-        addChapter("Solo Leveling", "1", "https://www.facebook.com/x", "https://www.facebook.com/x/posts/1")
-        addChapter("Solo Leveling Ragnarok", "1", "https://www.facebook.com/y", "https://www.facebook.com/y/posts/2")
+        store.addChapter("Solo Leveling", "1", "https://www.facebook.com/x", "https://www.facebook.com/x/posts/1")
+        store.addChapter("Solo Leveling Ragnarok", "1", "https://www.facebook.com/y", "https://www.facebook.com/y/posts/2")
         val solo = store.series().first { it.title == "Solo Leveling" }
         assertFalse(store.renameSeries(solo.id, "Solo Leveling Ragnarok"))
     }

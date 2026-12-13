@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "com.freedata.reader"
     compileSdk = 35
-    defaultConfig { applicationId = "com.freedata.reader"; minSdk = 26; targetSdk = 35; versionCode = 2; versionName = "0.2.0-alpha" }
+    defaultConfig { applicationId = "com.freedata.reader"; minSdk = 26; targetSdk = 35; versionCode = 3; versionName = "0.2.0-alpha.2" }
     buildFeatures { compose = true }
     testOptions {
         unitTests.isIncludeAndroidResources = true
@@ -34,4 +34,5 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.work:work-testing:2.9.1")
 }

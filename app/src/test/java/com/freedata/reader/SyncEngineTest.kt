@@ -98,7 +98,7 @@ class SyncEngineTest {
             SyncEngine.runOnce(app, store, clock,
                 discover = { src -> if (src == a) { attempts++ ; throw FetchFailure(Failure.NETWORK, "x") } else emptyList() },
                 meta = { meta(null) })
-            now += 1_000
+            now += if (it < 2) RetryPolicy.MAX_BACKOFF_MS * 2 else 1_000
         }
         val health = store.health()[a]
         assertEquals(3, health?.failures)

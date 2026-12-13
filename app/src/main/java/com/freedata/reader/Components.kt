@@ -1,6 +1,7 @@
 package com.freedata.reader
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -192,6 +193,4 @@ fun Badge(text: String, color: Color) {
  * Clickable without a ripple-heavy Material default so long lists stay readable. Kept as a
  * named helper so every row/card in the app behaves identically.
  */
-fun Modifier.clickableCard(onClick: () -> Unit): Modifier = this.then(
-    androidx.compose.foundation.clickable(onClick = onClick)
-)
+fun Modifier.clickableCard(onClick: () -> Unit): Modifier = this.clickable(onClick = onClick)

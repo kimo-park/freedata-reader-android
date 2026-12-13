@@ -15,4 +15,9 @@ class DiscoveryTest {
         assertEquals(listOf("https://www.facebook.com/good/posts/pfbidABC123", "https://www.facebook.com/groups/g/posts/77"), PostInspector.postLinks(html, "https://www.facebook.com/good"))
     }
     @Test fun rejectsOtherBaseDomains() { assertTrue(PostInspector.postLinks("<a href='/a/posts/1'>", "https://evil.test").isEmpty()) }
+    @Test fun acceptsPublicGroupPermalinks() {
+        assertEquals(
+            listOf("https://www.facebook.com/groups/g/permalink/99"),
+            PostInspector.postLinks("<a href='/groups/g/permalink/99'>chapter</a>", "https://www.facebook.com/groups/g"))
+    }
 }

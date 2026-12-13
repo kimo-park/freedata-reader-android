@@ -102,11 +102,11 @@ class SyncService : Service() {
         try {
             updateNotification(getString(R.string.sync_working))
             val outcome = withContext(Dispatchers.IO) {
-                SyncEngine.runOnce(applicationContext, store) { state ->
+                SyncEngine.runOnce(applicationContext, store, onProgress = { state ->
                     if (state.running && state.added > 0) {
                         updateNotification(getString(R.string.sync_found, state.added))
                     }
-                }
+                })
             }
             prefs.edit().putLong(KEY_LAST_PASS, System.currentTimeMillis()).apply()
 

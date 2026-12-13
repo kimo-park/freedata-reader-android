@@ -108,10 +108,10 @@ fun ReaderScreen(
                             val third = size.width / 3f
                             when {
                                 offset.x < third -> if (pager.currentPage > 0) {
-                                    pager.scrollToPage(pager.currentPage - 1)
+                                    scope.launch { pager.scrollToPage(pager.currentPage - 1) }
                                 } else chrome = !chrome
                                 offset.x > 2 * third -> if (pager.currentPage < pages.lastIndex) {
-                                    pager.scrollToPage(pager.currentPage + 1)
+                                    scope.launch { pager.scrollToPage(pager.currentPage + 1) }
                                 } else onNextChapter?.invoke()
                                 else -> chrome = !chrome
                             }

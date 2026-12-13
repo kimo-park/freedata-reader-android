@@ -135,6 +135,8 @@ class ChapterMergeTest {
     @Test fun duplicateRowsFromBeforeTheIdentityColumnsAreMerged() {
         // Simulate a v9 library: two rows for the same chapter and page, empty identity columns.
         val db = store.writableDatabase
+        // This fixture deliberately creates pre-v10 duplicates, before the identity index existed.
+        db.execSQL("DROP INDEX IF EXISTS chapter_identity")
         db.execSQL("INSERT INTO series(title,key) VALUES('Bleach','bleach')")
         val sid = db.rawQuery("SELECT id FROM series WHERE key='bleach'", null).use {
             it.moveToFirst(); it.getLong(0)
@@ -161,8 +163,8 @@ class ChapterMergeTest {
 
     @Test fun differentSeriesStaySeparateEvenFromTheSamePage() {
         add(complete, "1", "Solo Leveling")
-        add(complete, "1", "Bleach")
-        assertEquals(2, store.series())
+        store.addChapter("Bleach", "1", complete, "$complete/posts/bleach-1")
+        assertEquals(2, store.series().size)
         assertEquals(1, store.seriesDetail(store.series().first { it.title == "Bleach" }.id)!!.chapters.size)
     }
 

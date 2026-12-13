@@ -22,12 +22,7 @@ import java.io.File
  *  9 source_health (per-source retry state)
  * 10 chapter identity: source_key + post_key, so the same chapter from several pages merges
  */
-class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 10) {
-
-    companion object {
-        /** How long an inspected post is considered "already seen". */
-        const val RECHECK_WINDOW_MS = 30L * 24 * 60 * 60 * 1000
-    }
+class Store(private val context: Context) : SQLiteOpenHelper(context, "reader.db", null, 10) {
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE pages (position INTEGER PRIMARY KEY, uri TEXT NOT NULL)")
@@ -76,7 +71,7 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 10)
             // crash the upgrade. This raw version (no nested transaction) is safe inside onUpgrade.
             foldDuplicateChapters(db)
             db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS chapter_identity " +
-                "ON catalog_versions(series_id, number, source_key)")
+                "ON catalog_versions(series_id, number, source_key) WHERE source_key<>''")
         }
     }
 
@@ -147,10 +142,15 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 10)
     private fun rebuildLegacyCatalog(db: SQLiteDatabase) {
         val now = System.currentTimeMillis()
         db.execSQL("ALTER TABLE catalog_versions RENAME TO catalog_versions_old")
+        // Renaming the parent also retargets the pages' foreign key to catalog_versions_old.
+        // Copy the rows to a table without that foreign key before dropping either old table;
+        // otherwise dropping the old parent cascades away every saved page.
+        db.execSQL("CREATE TABLE catalog_pages_legacy (version_id INTEGER NOT NULL, position INTEGER NOT NULL, uri TEXT NOT NULL, PRIMARY KEY(version_id, position))")
+        db.execSQL("INSERT INTO catalog_pages_legacy SELECT version_id, position, uri FROM catalog_pages")
+        db.execSQL("DROP TABLE catalog_pages")
         createSeries(db)
-        // catalog_pages already exists and its rows must survive, so only the chapters table is
-        // rebuilt here. Renaming the old table also moved the index, so recreate that too.
-        db.execSQL("CREATE TABLE catalog_versions (id INTEGER PRIMARY KEY AUTOINCREMENT, series_id INTEGER NOT NULL DEFAULT 0, number TEXT NOT NULL, source TEXT NOT NULL, post TEXT NOT NULL, guessed INTEGER NOT NULL DEFAULT 0, partial INTEGER NOT NULL DEFAULT 0, last_page INTEGER NOT NULL DEFAULT 0, read INTEGER NOT NULL DEFAULT 0, added_at INTEGER NOT NULL DEFAULT 0, last_read INTEGER NOT NULL DEFAULT 0, UNIQUE(source, post))")
+        // Renaming the old table also moved the index, so recreate that too.
+        db.execSQL("CREATE TABLE catalog_versions (id INTEGER PRIMARY KEY AUTOINCREMENT, series_id INTEGER NOT NULL DEFAULT 0, number TEXT NOT NULL, source TEXT NOT NULL, post TEXT NOT NULL, source_key TEXT NOT NULL DEFAULT '', post_key TEXT NOT NULL DEFAULT '', guessed INTEGER NOT NULL DEFAULT 0, partial INTEGER NOT NULL DEFAULT 0, last_page INTEGER NOT NULL DEFAULT 0, read INTEGER NOT NULL DEFAULT 0, added_at INTEGER NOT NULL DEFAULT 0, last_read INTEGER NOT NULL DEFAULT 0, UNIQUE(source, post))")
         db.execSQL("DROP INDEX IF EXISTS catalog_chapters")
         db.execSQL("CREATE INDEX chapter_order ON catalog_versions(series_id, number)")
 
@@ -171,6 +171,9 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 10)
             }
         }
         db.execSQL("DROP TABLE catalog_versions_old")
+        db.execSQL("CREATE TABLE catalog_pages (version_id INTEGER NOT NULL, position INTEGER NOT NULL, uri TEXT NOT NULL, PRIMARY KEY(version_id, position), FOREIGN KEY(version_id) REFERENCES catalog_versions(id) ON DELETE CASCADE)")
+        db.execSQL("INSERT INTO catalog_pages SELECT version_id, position, uri FROM catalog_pages_legacy")
+        db.execSQL("DROP TABLE catalog_pages_legacy")
     }
 
     override fun onDowngrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -196,7 +199,7 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 10)
     private fun createCatalog(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE catalog_versions (id INTEGER PRIMARY KEY AUTOINCREMENT, series_id INTEGER NOT NULL DEFAULT 0, number TEXT NOT NULL, source TEXT NOT NULL, post TEXT NOT NULL, source_key TEXT NOT NULL DEFAULT '', post_key TEXT NOT NULL DEFAULT '', guessed INTEGER NOT NULL DEFAULT 0, partial INTEGER NOT NULL DEFAULT 0, last_page INTEGER NOT NULL DEFAULT 0, read INTEGER NOT NULL DEFAULT 0, added_at INTEGER NOT NULL DEFAULT 0, last_read INTEGER NOT NULL DEFAULT 0, UNIQUE(source, post))")
         db.execSQL("CREATE INDEX chapter_order ON catalog_versions(series_id, number)")
-        db.execSQL("CREATE UNIQUE INDEX chapter_identity ON catalog_versions(series_id, number, source_key)")
+        db.execSQL("CREATE UNIQUE INDEX chapter_identity ON catalog_versions(series_id, number, source_key) WHERE source_key<>''")
         db.execSQL("CREATE TABLE catalog_pages (version_id INTEGER NOT NULL, position INTEGER NOT NULL, uri TEXT NOT NULL, PRIMARY KEY(version_id, position), FOREIGN KEY(version_id) REFERENCES catalog_versions(id) ON DELETE CASCADE)")
     }
 
@@ -413,6 +416,9 @@ class Store(context: Context) : SQLiteOpenHelper(context, "reader.db", null, 10)
     }
 
     companion object Grouping {
+        /** How long an inspected post is considered "already seen". */
+        const val RECHECK_WINDOW_MS = 30L * 24 * 60 * 60 * 1000
+
         /**
          * Collapses per-source alternatives into one row per chapter number. Numeric ordering,
          * because "10" must not sort before "9".

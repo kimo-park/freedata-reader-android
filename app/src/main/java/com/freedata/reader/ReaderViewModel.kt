@@ -27,6 +27,7 @@ sealed interface Screen {
 data class UiState(
     val screen: Screen = Screen.Library,
     val series: List<Series> = emptyList(),
+    val sources: List<String> = emptyList(),
     val detail: SeriesDetail? = null,
     val reader: ReaderState? = null,
     val scanning: Boolean = false,
@@ -290,7 +291,20 @@ class ReaderViewModel(app: Application) : AndroidViewModel(app) {
                         outcome == null -> "Could not reach anything — will retry on its own"
                         outcome.foundSomething -> "${outcome.newChapters} new chapters found"
                         outcome.report?.batchFull == true -> "Batch full — new series arrive on the next pass"
+                        outcome.report?.results?.any { it.failure == Failure.LOGIN_WALL } == true ->
+                            "Facebook requires login for a source"
+                        outcome.report?.results?.any {
+                            it.failure == Failure.BLOCKED || it.failure == Failure.RATE_LIMITED
+                        } == true -> "A source blocked or rate-limited the request"
+                        outcome.report?.results?.any {
+                            it.failure == Failure.NETWORK || it.failure == Failure.UNEXPECTED_SHAPE
+                        } == true -> "Could not read public sources — will retry automatically"
                         outcome.blockedSources > 0 -> "Some sources are cooling down; retrying automatically"
+                        outcome.report?.results?.let { results ->
+                            results.isNotEmpty() && results.all { it.failure == Failure.EMPTY }
+                        } == true -> "No public post links found on your sources"
+                        (outcome.report?.postsInspected ?: 0) > 0 ->
+                            "Read ${outcome.report?.postsInspected ?: 0} posts, but found no new chapter captions"
                         else -> "Nothing new right now"
                     }))
         }

@@ -86,7 +86,7 @@ object RetryPolicy {
                 lastSuccessAt = now,
                 nextEligibleAt = now,
                 cooldownUntil = 0,
-                lastFailure = Failure.NONE)
+                lastFailure = failure)
         }
 
         val failures = (health.failures + 1).coerceAtMost(1000)

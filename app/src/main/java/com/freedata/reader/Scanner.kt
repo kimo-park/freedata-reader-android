@@ -120,7 +120,7 @@ object Scanner {
             val links = try {
                 discover(source)
             } catch (e: FetchFailure) {
-                results += SourceResult(source, e.failure, 0, 0)
+                results += SourceResult(source, e.failure, 0, 0, e.retryAfterMs)
                 state = state.copy(unavailable = state.unavailable + 1)
                 publish()
                 continue
@@ -135,6 +135,7 @@ object Scanner {
             if (links.isEmpty()) {
                 // Reached the page, no links today. A success with nothing new.
                 results += SourceResult(source, Failure.EMPTY, 0, 0)
+                state = state.copy(unavailable = state.unavailable + 1)
                 publish()
                 continue
             }
@@ -159,11 +160,13 @@ object Scanner {
                 if (Thread.currentThread().isInterrupted) break
 
                 val wasKnown = known.contains(link)
+                if (wasKnown) continue
 
                 val info = try {
                     meta(link)
                 } catch (e: FetchFailure) {
                     failuresInARow++
+                    if (e.retryAfterMs != null) retryHint = e.retryAfterMs
                     worstFailure = escalate(worstFailure, e.failure)
                     // "Inspected" counts attempts that reached the network, including refusals,
                     // so a rate-limited run honestly reports one attempt rather than zero.

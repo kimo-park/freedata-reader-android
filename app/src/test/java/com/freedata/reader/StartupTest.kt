@@ -63,14 +63,14 @@ class StartupTest {
     @Test fun everyScreenStringResolves() {
         val app = RuntimeEnvironment.getApplication()
         listOf(
-            R.string.empty_library, R.string.scan_progress, R.string.chapter_count,
-            R.string.continue_reading, R.string.reader_empty, R.string.discover,
-            R.string.auto_scan_info, R.string.remove_series_info, R.string.rights_note,
+            R.string.empty_library_working, R.string.sync_working, R.string.chapter_count,
+            R.string.continue_reading, R.string.reader_empty, R.string.sync_title,
+            R.string.sync_explanation, R.string.remove_series_info, R.string.rights_note,
         ).forEach { id ->
             assertTrue("string $id is empty", app.getString(id).isNotBlank())
         }
     }
 }
 
-private inline fun <T : java.io.Closeable, R> T.use(block: (T) -> R): R =
+private inline fun <T : android.database.sqlite.SQLiteOpenHelper, R> T.use(block: (T) -> R): R =
     try { block(this) } finally { close() }
