@@ -75,6 +75,19 @@ class CatalogKeysTest {
         assertEquals("عمل عربي" to "12", CatalogKeys.guess("الفصل ١٢ - عمل عربي"))
     }
 
+    @Test fun screenshotCaptionShapesAreRecognised() {
+        assertEquals("Sss-class suicide hunter" to "1",
+            CatalogKeys.guess("Sss-class suicide hunter ch 1\nالفصل أطول من المانهوا"))
+        assertEquals("حارس العوالم اللامحدوده" to "89",
+            CatalogKeys.guess("حارس العوالم اللامحدودة الفصل 89."))
+        assertEquals("عوده غريزه كلب الصيد" to "41",
+            CatalogKeys.guess("عودة غريزة كلب الصيد الفصل 41."))
+        assertEquals("Disaster class necromancer" to "175",
+            CatalogKeys.guess("Disaster class necromancer\nالفصل 175\nأخر فصل نزل"))
+        assertEquals("Pick me up infinite gacha" to "151",
+            CatalogKeys.guess("Pick me up infinite gacha\nالفصل 151\nأخر فصل تم تنزيله"))
+    }
+
     @Test fun numberOnlyCaptionsUseAPublicPageTitleAsContext() {
         assertEquals("عمل عربي" to "12", CatalogKeys.guessWithContext("١٢", "عمل عربي"))
         assertEquals("عمل عربي" to "12", CatalogKeys.guessWithContext("الفصل ١٢", "عمل عربي"))

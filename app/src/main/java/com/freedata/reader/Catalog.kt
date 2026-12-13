@@ -80,14 +80,18 @@ object CatalogKeys {
         // Allow a trailing hashtag / "Join" / "تابعونا" tail after the number.
         // A tail is only allowed when it is clearly a hashtag or a call to action. Free prose
         // after the number must NOT match, or "we will post chapter 3 tomorrow" becomes a chapter.
-        val tail = "(?:\\s*\\n?\\s*(?:#[^\\n]{0,40}|" +
+        val tail = "(?:[.!؟،]\\s*)?(?:\\s*\\n?\\s*(?:#[^\\n]{0,40}|" +
             "(?:like|share|follow|join|subscribe|\u062A\u0627\u0628\u0639\u0648\u0646\u0627|\u0627\u0646\u0636\u0645\u0648\u0627|\u0634\u0627\u0631\u0643\u0648\u0627)[^\\n]{0,50}))?"
         val options = setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
         val separator = Regex("^\\s*(.{1,120}?)\\s*[:\uFF1A]\\s*$number\\s*$tail\\s*$", options)
         val labelled = Regex(
             "^\\s*(.{1,120}?)\\s*(?:[-\u2013\u2014:\uFF1A]\\s*)?(?:chapter|ch\\.?|\u0627\u0644\u0641\u0635\u0644|\u0641\u0635\u0644)\\s*[:\uFF1A#-]?\\s*$number\\s*$tail\\s*$",
             options)
+        val firstLine = text.substringBefore('\n')
+        val firstTwoLines = text.lines().take(2).joinToString("\n")
         val match = separator.matchEntire(text) ?: labelled.matchEntire(text)
+            ?: separator.matchEntire(firstLine) ?: labelled.matchEntire(firstLine)
+            ?: separator.matchEntire(firstTwoLines) ?: labelled.matchEntire(firstTwoLines)
         if (match != null) {
             val title = display(match.groupValues[1]) ?: return null
             // Do not split the Arabic definite article off "الفصل" and call it a series title.
@@ -98,7 +102,10 @@ object CatalogKeys {
         val numberFirst = Regex(
             "^\\s*(?:chapter|ch\\.?|\u0627\u0644\u0641\u0635\u0644|\u0641\u0635\u0644)\\s*[:\uFF1A#-]?\\s*$number\\s*[-\u2013\u2014:\uFF1A]\\s*(.{1,120}?)\\s*$tail\\s*$",
             options)
-        val reverse = numberFirst.matchEntire(text) ?: return null
+        val reverse = numberFirst.matchEntire(text)
+            ?: numberFirst.matchEntire(firstLine)
+            ?: numberFirst.matchEntire(firstTwoLines)
+            ?: return null
         val title = display(reverse.groupValues[2]) ?: return null
         return title to (chapter(reverse.groupValues[1]) ?: return null)
     }
@@ -115,12 +122,14 @@ object CatalogKeys {
         if (Regex("(?:chapter|ch\\.?|\u0627\u0644\u0641\u0635\u0644|\u0641\u0635\u0644).*\\d", RegexOption.IGNORE_CASE).containsMatchIn(title)) return null
         val text = caption?.trim()?.take(400) ?: return null
         val number = "([0-9\u0660-\u0669\u06F0-\u06F9]+(?:[.\u066B][0-9\u0660-\u0669\u06F0-\u06F9]+)?)"
-        val tail = "(?:\\s*\\n?\\s*(?:#[^\\n]{0,40}|" +
+        val tail = "(?:[.!؟،]\\s*)?(?:\\s*\\n?\\s*(?:#[^\\n]{0,40}|" +
             "(?:like|share|follow|join|subscribe|\u062A\u0627\u0628\u0639\u0648\u0646\u0627|\u0627\u0646\u0636\u0645\u0648\u0627|\u0634\u0627\u0631\u0643\u0648\u0627)[^\\n]{0,50}))?"
         val onlyNumber = Regex(
             "^\\s*(?:(?:chapter|ch\\.?|\u0627\u0644\u0641\u0635\u0644|\u0641\u0635\u0644)\\s*[:\uFF1A#-]?\\s*)?$number\\s*$tail\\s*$",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
-        val match = onlyNumber.matchEntire(text) ?: return null
+        val match = onlyNumber.matchEntire(text)
+            ?: onlyNumber.matchEntire(text.substringBefore('\n'))
+            ?: return null
         return title to (chapter(match.groupValues[1]) ?: return null)
     }
 
