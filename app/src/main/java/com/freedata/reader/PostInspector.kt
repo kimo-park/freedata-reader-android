@@ -118,7 +118,8 @@ object PostInspector {
                 val path = resolved.path ?: return
                 val story = "(?:[0-9]+|pfbid[A-Za-z0-9]+)"
                 val postPath = Regex("^/[^/]+/posts/(?:[^/]+/)?$story/?$").matches(path) ||
-                    Regex("^/groups/[^/]+/(?:posts|permalink)/$story/?$").matches(path)
+                    Regex("^/groups/[^/]+/(?:posts|permalink)/$story/?$").matches(path) ||
+                    Regex("^/share/p/[A-Za-z0-9_-]+/?$").matches(path)
                 if (!postPath) return
                 links.add(URI("https", null, resolved.host.lowercase(java.util.Locale.ROOT), -1, path.trimEnd('/'), null, null).toString())
             } catch (_: Exception) { /* invalid URL */ }
@@ -127,7 +128,7 @@ object PostInspector {
         val doc = Jsoup.parse(html, base)
         doc.select("a[href]").forEach { add(it.absUrl("href")) }
         // Facebook also ships permalinks inside script payloads and escaped JSON blobs.
-        val embedded = Regex("https:\\\\?/\\\\?/[^\"'\\\\s<>]+?/(?:posts|photos)/[^\"'\\\\s<>]+")
+        val embedded = Regex("https:\\\\?/\\\\?/[^\"'\\\\s<>]+?/(?:posts|photos|share/p)/[^\"'\\\\s<>]+")
         embedded.findAll(html.take(MAX_HTML)).take(400).forEach { match ->
             add(match.value.replace("\\/", "/").replace("\\\\u0025", "%"))
         }
