@@ -85,4 +85,14 @@ class PostInspectorTest {
         val result = PostInspector.meta("<meta name='description' content='Solo Leveling : 60'>")
         assertEquals("Solo Leveling : 60", result.description)
     }
+
+    @Test fun collectsVisibleAndJsonLdCaptionCandidates() {
+        val result = PostInspector.meta("""
+            <meta property='og:title' content='عمل عربي'>
+            <div dir='auto'>الفصل ١٢</div>
+            <script type='application/ld+json'>{"@type":"SocialMediaPosting","articleBody":"عمل عربي : 13"}</script>
+        """)
+        assertTrue(result.captionCandidates.contains("الفصل ١٢"))
+        assertTrue(result.captionCandidates.contains("عمل عربي : 13"))
+    }
 }

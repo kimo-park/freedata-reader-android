@@ -3,6 +3,7 @@ package com.freedata.reader
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URLEncoder
@@ -55,7 +56,12 @@ object PostInspector {
      * Canonical metadata for a public Page or post: title, description and a CDN-hosted cover.
      * The cover URL is only returned when it really lives on a Facebook CDN host.
      */
-    data class Meta(val title: String?, val description: String?, val image: String?)
+    data class Meta(
+        val title: String?,
+        val description: String?,
+        val image: String?,
+        val captionCandidates: List<String> = emptyList(),
+    )
 
     fun meta(html: String): Meta {
         val doc = Jsoup.parse(html)
@@ -66,7 +72,36 @@ object PostInspector {
         return Meta(
             title = prop("og:title")?.take(120),
             description = prop("og:description")?.take(600) ?: prop("description")?.take(600),
-            image = image)
+            image = image,
+            captionCandidates = captionCandidates(doc))
+    }
+
+    /** Collect bounded caption candidates without treating arbitrary page prose as a chapter. */
+    private fun captionCandidates(doc: Document): List<String> {
+        val out = linkedSetOf<String>()
+        fun add(raw: String?) {
+            val value = raw?.trim() ?: return
+            if (value.isNotEmpty() && value.length <= 600) out += value
+        }
+        doc.select("meta[property=og:title], meta[property=og:description], meta[name=title], meta[name=description]")
+            .forEach { add(it.attr("content")) }
+        doc.select("script[type=application/ld+json]").forEach { script ->
+            try {
+                val root = JsonParser.parseString(script.data())
+                if (root.isJsonObject) {
+                    val obj = root.asJsonObject
+                    val type = obj.get("@type")
+                    if (type?.isJsonPrimitive == true && type.asString == "SocialMediaPosting") {
+                        listOf("articleBody", "description", "caption", "headline").forEach { key ->
+                            obj.get(key)?.takeIf { it.isJsonPrimitive }?.let { add(it.asString) }
+                        }
+                    }
+                }
+            } catch (_: Exception) { /* unrelated or malformed JSON-LD */ }
+        }
+        // Facebook's public mobile markup commonly puts the caption in dir="auto" blocks.
+        doc.select("article, div[dir=auto]").forEach { add(it.text()) }
+        return out.take(24)
     }
 
     /** Find public permalinks exposed directly by Facebook, including SSR JSON. */

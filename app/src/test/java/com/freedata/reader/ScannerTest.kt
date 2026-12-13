@@ -161,4 +161,14 @@ class ScannerTest {
         Scanner.run(store, listOf(pageB), discover = { called = true; emptyList() }, meta = { error("no") })
         assertFalse(called)
     }
+
+    @Test fun numberOnlyCaptionUsesThePublicPageTitle() {
+        val report = Scanner.run(
+            store, listOf(pageA),
+            discover = { listOf("$pageA/posts/12") },
+            meta = { PostInspector.Meta("عمل عربي", "١٢", null) })
+        assertEquals(1, report.added)
+        assertEquals("عمل عربي", store.series().single().title)
+        assertEquals("12", store.series().single().latestChapter)
+    }
 }

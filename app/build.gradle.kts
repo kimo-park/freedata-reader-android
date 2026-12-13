@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "com.freedata.reader"
     compileSdk = 35
-    defaultConfig { applicationId = "com.freedata.reader"; minSdk = 26; targetSdk = 35; versionCode = 3; versionName = "0.2.0-alpha.2" }
+    defaultConfig { applicationId = "com.freedata.reader"; minSdk = 26; targetSdk = 35; versionCode = 4; versionName = "0.2.0-alpha.3" }
     buildFeatures { compose = true }
     testOptions {
         unitTests.isIncludeAndroidResources = true

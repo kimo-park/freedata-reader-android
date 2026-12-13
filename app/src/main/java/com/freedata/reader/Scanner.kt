@@ -193,7 +193,11 @@ object Scanner {
                 postsRead++
                 inspected++
 
-                val fromCaption = CatalogKeys.guess(info.description)
+                val captions = (listOfNotNull(info.description) + info.captionCandidates).distinct()
+                // Explicit title+number captions are authoritative. Only if none exists may a
+                // number-only caption inherit the public page/post title as its series context.
+                val fromCaption = captions.asSequence().mapNotNull { CatalogKeys.guess(it) }.firstOrNull()
+                    ?: captions.asSequence().mapNotNull { CatalogKeys.guessWithContext(it, info.title) }.firstOrNull()
                 if (fromCaption != null) {
                     val (seriesTitle, number) = fromCaption
                     val key = CatalogKeys.title(seriesTitle)

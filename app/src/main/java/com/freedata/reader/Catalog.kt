@@ -15,6 +15,7 @@ object CatalogKeys {
     private val TATWEEL = Regex("\\u0640")
     private val HARAKAT = Regex("[\\u064B-\\u065F\\u0670\\u06D6-\\u06ED]")
     private val WHITESPACE = Regex("\\s+")
+    private val GENERIC_CONTEXT_TITLES = setOf("facebook", "watch", "reels", "login", "log in", "فيسبوك", "تسجيل الدخول")
 
     /**
      * Normalises a series name for grouping. Beyond NFKC/lowercase this folds the Arabic
@@ -81,13 +82,46 @@ object CatalogKeys {
         // after the number must NOT match, or "we will post chapter 3 tomorrow" becomes a chapter.
         val tail = "(?:\\s*\\n?\\s*(?:#[^\\n]{0,40}|" +
             "(?:like|share|follow|join|subscribe|\u062A\u0627\u0628\u0639\u0648\u0646\u0627|\u0627\u0646\u0636\u0645\u0648\u0627|\u0634\u0627\u0631\u0643\u0648\u0627)[^\\n]{0,50}))?"
-        val separator = Regex("^\\s*(.{1,120}?)\\s*[:\uFF1A]\\s*$number\\s*$tail\\s*$", RegexOption.IGNORE_CASE)
+        val options = setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+        val separator = Regex("^\\s*(.{1,120}?)\\s*[:\uFF1A]\\s*$number\\s*$tail\\s*$", options)
         val labelled = Regex(
             "^\\s*(.{1,120}?)\\s*(?:[-\u2013\u2014:\uFF1A]\\s*)?(?:chapter|ch\\.?|\u0627\u0644\u0641\u0635\u0644|\u0641\u0635\u0644)\\s*[:\uFF1A#-]?\\s*$number\\s*$tail\\s*$",
-            RegexOption.IGNORE_CASE)
-        val match = separator.matchEntire(text) ?: labelled.matchEntire(text) ?: return null
-        val title = display(match.groupValues[1]) ?: return null
-        return title to (chapter(match.groupValues[2]) ?: return null)
+            options)
+        val match = separator.matchEntire(text) ?: labelled.matchEntire(text)
+        if (match != null) {
+            val title = display(match.groupValues[1]) ?: return null
+            // Do not split the Arabic definite article off "الفصل" and call it a series title.
+            if (title == "ال" || title.equals("the", ignoreCase = true)) return null
+            return title to (chapter(match.groupValues[2]) ?: return null)
+        }
+        // Some publishers put the chapter label and number before the title.
+        val numberFirst = Regex(
+            "^\\s*(?:chapter|ch\\.?|\u0627\u0644\u0641\u0635\u0644|\u0641\u0635\u0644)\\s*[:\uFF1A#-]?\\s*$number\\s*[-\u2013\u2014:\uFF1A]\\s*(.{1,120}?)\\s*$tail\\s*$",
+            options)
+        val reverse = numberFirst.matchEntire(text) ?: return null
+        val title = display(reverse.groupValues[2]) ?: return null
+        return title to (chapter(reverse.groupValues[1]) ?: return null)
+    }
+
+    /**
+     * Adds a narrow fallback for posts such as "12" or "\u0627\u0644\u0641\u0635\u0644 \u0661\u0662" on a page whose public
+     * title supplies the series name. Explicit title+caption matches always win in [guess].
+     */
+    fun guessWithContext(caption: String?, contextTitle: String?): Pair<String, String>? {
+        guess(caption)?.let { return it }
+        val title = display(contextTitle ?: return null) ?: return null
+        if (title.lowercase(Locale.ROOT) in GENERIC_CONTEXT_TITLES) return null
+        // A post titled "Chapter 12" is not a series name.
+        if (Regex("(?:chapter|ch\\.?|\u0627\u0644\u0641\u0635\u0644|\u0641\u0635\u0644).*\\d", RegexOption.IGNORE_CASE).containsMatchIn(title)) return null
+        val text = caption?.trim()?.take(400) ?: return null
+        val number = "([0-9\u0660-\u0669\u06F0-\u06F9]+(?:[.\u066B][0-9\u0660-\u0669\u06F0-\u06F9]+)?)"
+        val tail = "(?:\\s*\\n?\\s*(?:#[^\\n]{0,40}|" +
+            "(?:like|share|follow|join|subscribe|\u062A\u0627\u0628\u0639\u0648\u0646\u0627|\u0627\u0646\u0636\u0645\u0648\u0627|\u0634\u0627\u0631\u0643\u0648\u0627)[^\\n]{0,50}))?"
+        val onlyNumber = Regex(
+            "^\\s*(?:(?:chapter|ch\\.?|\u0627\u0644\u0641\u0635\u0644|\u0641\u0635\u0644)\\s*[:\uFF1A#-]?\\s*)?$number\\s*$tail\\s*$",
+            setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+        val match = onlyNumber.matchEntire(text) ?: return null
+        return title to (chapter(match.groupValues[1]) ?: return null)
     }
 
     /**

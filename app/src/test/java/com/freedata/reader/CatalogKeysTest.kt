@@ -69,4 +69,23 @@ class CatalogKeysTest {
         assertEquals(false, CatalogKeys.isCover("https://evil.example/a.jpg"))
         assertEquals(false, CatalogKeys.isCover(null))
     }
+
+    @Test fun multilineAndNumberFirstArabicCaptionsAreUnderstood() {
+        assertEquals("عمل عربي" to "12", CatalogKeys.guess("عمل عربي\nالفصل ١٢"))
+        assertEquals("عمل عربي" to "12", CatalogKeys.guess("الفصل ١٢ - عمل عربي"))
+    }
+
+    @Test fun numberOnlyCaptionsUseAPublicPageTitleAsContext() {
+        assertEquals("عمل عربي" to "12", CatalogKeys.guessWithContext("١٢", "عمل عربي"))
+        assertEquals("عمل عربي" to "12", CatalogKeys.guessWithContext("الفصل ١٢", "عمل عربي"))
+        assertEquals("Solo Leveling" to "60", CatalogKeys.guessWithContext("60 #manhwa", "Solo Leveling"))
+    }
+
+    @Test fun numberOnlyCaptionsDoNotInventSeriesFromGenericOrMissingTitles() {
+        assertNull(CatalogKeys.guess("الفصل ١٢"))
+        assertNull(CatalogKeys.guessWithContext("12", null))
+        assertNull(CatalogKeys.guessWithContext("12", "Facebook"))
+        assertNull(CatalogKeys.guessWithContext("12", "Chapter 12"))
+        assertNull(CatalogKeys.guessWithContext("we will post 12 tomorrow", "عمل عربي"))
+    }
 }
